@@ -12,7 +12,7 @@ This workspace contains experimental `@apized/client` and `@apized/react` packag
 
 ## Development
 
-Use Bun 1.3.11 and Node.js 20 or newer. From this directory:
+Use Bun 1.3.11 and Node.js 22 or newer for development and release tooling. From this directory:
 
 ```sh
 bun install --frozen-lockfile
