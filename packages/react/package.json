@@ -1,6 +1,6 @@
 {
   "name": "@apized/react",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "repository": { "type": "git", "url": "https://github.com/apized/apized-web.git", "directory": "packages/react" },
   "publishConfig": { "registry": "https://npm.pkg.github.com" },
   "type": "module",
@@ -8,7 +8,7 @@
   "types": "./dist/index.d.ts",
   "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js", "require": "./dist/index.cjs" } },
   "files": ["dist"],
-  "peerDependencies": { "@apized/client": "0.1.0", "react": "^18.0.0 || ^19.0.0", "@tanstack/react-query": "^5.0.0" },
-  "devDependencies": { "@apized/client": "0.1.0", "@tanstack/react-query": "^5.0.0", "@types/react": "^18.3.0", "react": "^18.3.1", "react-test-renderer": "^18.3.1" },
+  "peerDependencies": { "@apized/client": "0.1.1", "react": "^18.0.0 || ^19.0.0", "@tanstack/react-query": "^5.0.0" },
+  "devDependencies": { "@apized/client": "0.1.1", "@tanstack/react-query": "^5.0.0", "@types/react": "^18.3.0", "react": "^18.3.1", "react-test-renderer": "^18.3.1" },
   "scripts": { "build": "tsc -p tsconfig.json && bun build src/index.ts --target=node --format=cjs --external react --external @tanstack/react-query --external @apized/client --outfile=dist/index.cjs", "test": "bun run build && node --test test/*.test.mjs" }
 }
