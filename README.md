@@ -1,6 +1,12 @@
 # Apized web libraries
 
-This workspace contains experimental, private `@apized/client` and `@apized/react` packages. Authentication, code generation, and UI components are not implemented.
+## Publishing
+
+Both packages are configured for GitHub Packages. Push a tag matching both package versions (for example `v0.1.0-beta.1`) to run the publish workflow; prereleases use the `next` dist-tag and stable versions use `latest`. Manual workflow runs must target a matching tag. Publishing requires repository Actions permission to write packages. Versions are immutable in normal release practice: bump both package versions and the React peer dependency together before tagging. If publishing one package succeeds and the other fails, resolve the partial release manually before retrying; the workflow does not overwrite existing versions.
+
+Consumers must configure `@apized:registry=https://npm.pkg.github.com` and authenticate with a token permitted to read the packages. GitHub Packages package visibility and access must be configured separately; do not commit credentials.
+
+This workspace contains experimental `@apized/client` and `@apized/react` packages. Authentication, code generation, and UI components are not implemented.
 
 ## Development
 
@@ -13,9 +19,9 @@ npm run test:package
 npm run build
 ```
 
-The package is private and not published. A live contract check passed against the local auth application using Apized Micronaut 2.0.6 and disposable PostgreSQL 16: authenticated role create, persisted read, exact/contains/not-equal and combined filtering, string comparisons (`>`, `>=`, `<`, `<=`), two-page pagination, ascending/descending sorting, response field selection, partial update and delete, plus a credential-free forbidden update with unchanged state. A Chromium check also exercised cookie and bearer reads across different localhost ports with the test server's CORS enabled. This is a narrow check, not a compatibility guarantee. Spring, other versions, comparison operators on non-string fields, real deployment cookie/CORS policies, relationships and consuming applications remain unverified.
+The packages are experimental; publication is configured but has not yet been verified. A live contract check passed against the local auth application using Apized Micronaut 2.0.6 and disposable PostgreSQL 16: authenticated role create, persisted read, exact/contains/not-equal and combined filtering, string comparisons (`>`, `>=`, `<`, `<=`), two-page pagination, ascending/descending sorting, response field selection, partial update and delete, plus a credential-free forbidden update with unchanged state. A Chromium check also exercised cookie and bearer reads across different localhost ports with the test server's CORS enabled. This is a narrow check, not a compatibility guarantee. Spring, other versions, comparison operators on non-string fields, real deployment cookie/CORS policies, relationships and consuming applications remain unverified.
 
-`npm run test:package` builds and packs both private packages, installs the resulting tarballs into a temporary consumer, and checks ESM imports and TypeScript declarations with NodeNext and legacy Node module resolution (used by auth-web). It also exercises a mocked Role-list-shaped request with cookie credentials, search and sorting. `npm run test:cra` and `npm run test:vite` separately build disposable CRA 5 and Vite 5 consumers using packed artifacts. They may require npm registry access. These checks do not prove application integration, production distribution, or browser behavior of those bundles.
+`npm run test:package` builds and packs both packages, installs the resulting tarballs into a temporary consumer, and checks ESM imports and TypeScript declarations with NodeNext and legacy Node module resolution (used by auth-web). It also exercises a mocked Role-list-shaped request with cookie credentials, search and sorting. `npm run test:cra` and `npm run test:vite` separately build disposable CRA 5 and Vite 5 consumers using packed artifacts. They may require npm registry access. These checks do not prove application integration, production distribution, or browser behavior of those bundles.
 
 The destructive live tests at `packages/client/test/live/auth-contract.mjs` and `packages/react/test/live/auth-hooks.mjs` require an isolated, loopback-only auth server with a disposable database and broker. They log in using the disposable auth server's initial administrator credentials and create/delete roles. Never run them against an existing or shared database. After building and starting the isolated server, run each script with `APIZED_TEST_URL=http://127.0.0.1:<port> APIZED_TEST_DISPOSABLE=yes node <script>`. The flag is an acknowledgement, not proof that the target is disposable.
 

@@ -1,7 +1,8 @@
 {
   "name": "@apized/react",
   "version": "0.1.0",
-  "private": true,
+  "repository": { "type": "git", "url": "https://github.com/apized/apized-web.git", "directory": "packages/react" },
+  "publishConfig": { "registry": "https://npm.pkg.github.com" },
   "type": "module",
   "types": "./dist/index.d.ts",
   "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },

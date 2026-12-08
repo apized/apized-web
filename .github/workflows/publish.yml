@@ -1,0 +1,52 @@
+name: Publish packages
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: publish-packages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          registry-url: https://npm.pkg.github.com
+          scope: '@apized'
+      - name: Validate release tag and package versions
+        shell: bash
+        run: |
+          [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo 'Run on a version tag, e.g. v0.1.0 or v0.1.0-beta.1'; exit 1; }
+          node -e 'const fs=require("fs"); for (const p of ["client", "react"]) { const v=JSON.parse(fs.readFileSync(`packages/${p}/package.json`)).version; if (`v${v}` !== process.env.GITHUB_REF_NAME) throw Error(`${p} version ${v} does not match ${process.env.GITHUB_REF_NAME}`); }'
+      - run: npm ci
+      - run: npm test
+      - run: npm run test:package
+      - run: npm run test:react19
+      - name: Publish client
+        run: npm publish --workspace @apized/client --tag "${NPM_DIST_TAG}"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPM_DIST_TAG: ${{ contains(github.ref_name, '-') && 'next' || 'latest' }}
+      - name: Publish React adapter
+        run: npm publish --workspace @apized/react --tag "${NPM_DIST_TAG}"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPM_DIST_TAG: ${{ contains(github.ref_name, '-') && 'next' || 'latest' }}
+      - name: Verify published package versions
+        run: |
+          npm view "@apized/client@${GITHUB_REF_NAME#v}" version --registry=https://npm.pkg.github.com
+          npm view "@apized/react@${GITHUB_REF_NAME#v}" version --registry=https://npm.pkg.github.com
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
