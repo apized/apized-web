@@ -1,0 +1,16 @@
+{
+  "name": "apized-web",
+  "private": true,
+  "workspaces": ["packages/*"],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "test:package": "node tests/packaging/smoke.mjs",
+    "test:cra": "node tests/packaging/cra-smoke.mjs",
+    "test:vite": "node tests/vite/smoke.mjs",
+    "test:react19": "node tests/react19/smoke.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3"
+  }
+}
