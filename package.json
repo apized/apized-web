@@ -1,10 +1,11 @@
 {
   "name": "apized-web",
   "private": true,
+  "packageManager": "bun@1.3.11",
   "workspaces": ["packages/*"],
   "scripts": {
-    "build": "npm run build --workspaces --if-present",
-    "test": "npm run test --workspaces --if-present",
+    "build": "bun run --filter @apized/client build && bun run --filter @apized/react build",
+    "test": "bun run --filter @apized/client test && bun run --filter @apized/react test",
     "test:package": "node tests/packaging/smoke.mjs",
     "test:cra": "node tests/packaging/cra-smoke.mjs",
     "test:vite": "node tests/vite/smoke.mjs",

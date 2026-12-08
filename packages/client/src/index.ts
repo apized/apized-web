@@ -80,11 +80,22 @@ export function createClient(config: ClientOptions) {
   const transport = config.fetch ?? globalThis.fetch;
   if (!transport) throw new TypeError('fetch is not available');
 
-  function resource<T>(path: string) {
+  function resource<T>(path: string, scope: Record<string, string> = {}) {
     if (!path || path.startsWith('//') || /^[a-z][a-z\d+.-]*:/i.test(path) || /[?#]/.test(path)) throw new TypeError('resource path must be a relative path without query or fragment');
     const segments = path.replace(/^\/+|\/+$/g, '').split('/');
-    if (segments.some(s => !s || s === '.' || s === '..' || s.includes('\\') || /%2f|%5c|%2e/i.test(s))) throw new TypeError('Invalid resource path');
-    const root = new URL(segments.map(encodeURIComponent).join('/'), base);
+    const encoded = segments.map(segment => {
+      const placeholder = /^\[([a-zA-Z_][a-zA-Z0-9_]*)\]$/.exec(segment);
+      if (placeholder) {
+        const name = placeholder[1];
+        if (!Object.hasOwn(scope, name)) throw new TypeError(`Missing scope parameter: ${name}`);
+        const value = scope[name];
+        if (typeof value !== 'string' || !value || value === '.' || value === '..') throw new TypeError(`Invalid scope parameter: ${name}`);
+        return encodeURIComponent(value);
+      }
+      if (!segment || segment === '.' || segment === '..' || segment.includes('\\') || /%2f|%5c|%2e/i.test(segment) || /[\[\]]/.test(segment)) throw new TypeError('Invalid resource path');
+      return encodeURIComponent(segment);
+    });
+    const root = new URL(encoded.join('/'), base);
 
     async function request<R>(method: string, id: string | undefined, body: unknown, options: ListOptions = {}, list = false, expectsBody = true): Promise<R> {
       const url = new URL(root);
