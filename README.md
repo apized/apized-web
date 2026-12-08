@@ -1,6 +1,6 @@
 # Apized web libraries
 
-CI runs the workspace tests and packed-consumer, React 19, CRA and Vite compatibility checks on pull requests and pushes to `main`. Live-server tests are opt-in and are not part of CI.
+CI runs the workspace tests and packed-consumer, React 19, CRA and Vite compatibility checks on pull requests and pushes to `main`. The release workflow runs the same checks against the release tag and only publishes after they pass. Live-server tests are opt-in and are not part of CI.
 
 ## Publishing
 

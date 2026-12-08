@@ -15,7 +15,10 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
   publish:
+    needs: checks
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,9 +36,7 @@ jobs:
           [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Run on a version tag, e.g. 0.1.2'; exit 1; }
           node -e 'const fs=require("fs"); for (const p of ["client", "react"]) { const v=JSON.parse(fs.readFileSync(`packages/${p}/package.json`)).version; if (v !== process.env.GITHUB_REF_NAME) throw Error(`${p} version ${v} does not match ${process.env.GITHUB_REF_NAME}`); }'
       - run: bun install --frozen-lockfile
-      - run: bun run test
-      - run: bun run test:package
-      - run: bun run test:react19
+      - run: bun run build
       - name: Publish client
         run: npm publish --workspace @apized/client --registry https://npm.pkg.github.com --tag "${NPM_DIST_TAG}"
         env:
