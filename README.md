@@ -1,8 +1,10 @@
 # Apized web libraries
 
+CI runs the workspace tests and packed-consumer, React 19, CRA and Vite compatibility checks on pull requests and pushes to `main`. Live-server tests are opt-in and are not part of CI.
+
 ## Publishing
 
-Both packages are configured for GitHub Packages. Push a tag matching both package versions (for example `v0.1.0-beta.1`) to run the publish workflow; prereleases use the `next` dist-tag and stable versions use `latest`. Manual workflow runs must target a matching tag. Publishing requires repository Actions permission to write packages. Versions are immutable in normal release practice: bump both package versions and the React peer dependency together before tagging. If publishing one package succeeds and the other fails, resolve the partial release manually before retrying; the workflow does not overwrite existing versions.
+Both packages are configured for GitHub Packages and use Changesets for synchronized versioning. Record package changes with `bun run release:changeset`; run `bun run release:version` to apply them and refresh `bun.lock`. Review and commit the resulting versions, internal dependencies and changelogs, then push a matching tag (for example `v0.1.1`) to run publishing. For a prerelease, enter Changesets prerelease mode with `bunx changeset pre enter beta` before adding changesets and versioning; use `bunx changeset pre exit` before the stable release. Prerelease tags use the `next` dist-tag and stable versions use `latest`. Manual workflow runs must target a matching tag. Publishing requires repository Actions permission to write packages. Versions are immutable in normal release practice. If publishing one package succeeds and the other fails, resolve the partial release manually before retrying; the workflow does not overwrite existing versions.
 
 Consumers must configure `@apized:registry=https://npm.pkg.github.com` and authenticate with a token permitted to read the packages. GitHub Packages package visibility and access must be configured separately; do not commit credentials.
 
