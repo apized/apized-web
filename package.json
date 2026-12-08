@@ -8,6 +8,7 @@
     "release:version": "changeset version && bun install --lockfile-only",
     "build": "bun run --filter @apized/client build && bun run --filter @apized/react build",
     "test": "bun run --filter @apized/client test && bun run --filter @apized/react test",
+    "test:release": "node tests/release/version.mjs",
     "test:package": "node tests/packaging/smoke.mjs",
     "test:cra": "node tests/packaging/cra-smoke.mjs",
     "test:vite": "node tests/vite/smoke.mjs",

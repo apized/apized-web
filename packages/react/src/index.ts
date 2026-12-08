@@ -1,3 +1,6 @@
+export { useApizedListController } from './list-controller.js';
+export type { ApizedListController, ApizedListControllerOptions } from './list-controller.js';
+
 import { createContext, createElement, useContext, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, type QueryKey } from '@tanstack/react-query';
 import type { createClient, ListOptions, RequestOptions, SearchTerm, SortTerm } from '@apized/client';
