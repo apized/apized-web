@@ -43,6 +43,8 @@ For selected response fields, hooks accept an explicit result type separate from
 
 A type-checked illustrative Role-list integration is in `tests/packaging/role-example.ts`. It shows provider setup, session-scoped caches and pagination/search keys; it is not the auth-web screen and has not been tested with a live server. Real applications must also handle changing input, mutation invalidation, auth events and their own error UX.
 
+`@apized/client` and `@apized/react` provide ESM and CommonJS entry points for modern bundlers and tools such as CRA's Jest resolver. Loading both formats in one process creates separate module instances; avoid mixing import and require for identity-sensitive values such as React providers or error classes.
+
 ## Client
 
 ```ts

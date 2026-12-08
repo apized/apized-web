@@ -20,7 +20,7 @@ try {
     assert.equal(manifest.publishConfig?.registry, 'https://npm.pkg.github.com', `${name} must target GitHub Packages`);
     const [packed] = JSON.parse(run('npm', ['pack', '--json', '--pack-destination', temp], pkg));
     const paths = packed.files.map(file => file.path);
-    assert(paths.includes('dist/index.js') && paths.includes('dist/index.d.ts'), `${name} must ship runtime and declarations`);
+    assert(paths.includes('dist/index.js') && paths.includes('dist/index.cjs') && paths.includes('dist/index.d.ts'), `${name} must ship ESM, CommonJS, and declarations`);
     for (const path of paths) assert(path === 'package.json' || path === 'README.md' || path.startsWith('dist/'), `Unexpected packaged file: ${path}`);
     return join(temp, packed.filename);
   });
@@ -59,6 +59,14 @@ assert.equal(typeof ApizedProvider, 'function');
 assert.equal(typeof useApizedGet, 'function');
 `);
   run(process.execPath, ['runtime.mjs'], temp);
+  writeFileSync(join(temp, 'commonjs.cjs'), `
+const assert = require('node:assert/strict');
+const client = require('@apized/client');
+const react = require('@apized/react');
+assert.equal(typeof client.createClient, 'function');
+assert.equal(typeof react.useApizedListController, 'function');
+`);
+  run(process.execPath, ['commonjs.cjs'], temp);
   console.log('Packed consumer runtime and TypeScript smoke tests passed.');
 } finally {
   rmSync(temp, { recursive: true, force: true });
