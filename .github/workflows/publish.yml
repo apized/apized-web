@@ -37,12 +37,12 @@ jobs:
       - run: bun run test:package
       - run: bun run test:react19
       - name: Publish client
-        run: bun publish --cwd packages/client --registry https://npm.pkg.github.com --tag "${NPM_DIST_TAG}"
+        run: npm publish --workspace @apized/client --registry https://npm.pkg.github.com --tag "${NPM_DIST_TAG}"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NPM_DIST_TAG: ${{ contains(github.ref_name, '-') && 'next' || 'latest' }}
       - name: Publish React adapter
-        run: bun publish --cwd packages/react --registry https://npm.pkg.github.com --tag "${NPM_DIST_TAG}"
+        run: npm publish --workspace @apized/react --registry https://npm.pkg.github.com --tag "${NPM_DIST_TAG}"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NPM_DIST_TAG: ${{ contains(github.ref_name, '-') && 'next' || 'latest' }}
