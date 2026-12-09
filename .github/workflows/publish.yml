@@ -37,9 +37,19 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run build
       - name: Publish client
-        run: npm publish --workspace @apized/client --access public
+        run: |
+          if npm view "@apized/client@${GITHUB_REF_NAME}" version --registry=https://registry.npmjs.org >/dev/null 2>&1; then
+            echo "@apized/client@${GITHUB_REF_NAME} is already published; skipping"
+          else
+            npm publish --workspace @apized/client --access public
+          fi
       - name: Publish React adapter
-        run: npm publish --workspace @apized/react --access public
+        run: |
+          if npm view "@apized/react@${GITHUB_REF_NAME}" version --registry=https://registry.npmjs.org >/dev/null 2>&1; then
+            echo "@apized/react@${GITHUB_REF_NAME} is already published; skipping"
+          else
+            npm publish --workspace @apized/react --access public
+          fi
       - name: Verify published package versions
         run: |
           npm view "@apized/client@${GITHUB_REF_NAME}" version --registry=https://registry.npmjs.org
