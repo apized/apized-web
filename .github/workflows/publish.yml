@@ -8,7 +8,7 @@ on:
 
 permissions:
   contents: read
-  packages: write
+  id-token: write
 
 concurrency:
   group: publish-packages
@@ -24,9 +24,9 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
-          node-version: '22'
-          registry-url: https://npm.pkg.github.com
-          scope: '@apized'
+          node-version: '24'
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: '1.3.11'
@@ -38,18 +38,10 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run build
       - name: Publish client
-        run: npm publish --workspace @apized/client --registry https://npm.pkg.github.com --tag "${NPM_DIST_TAG}"
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NPM_DIST_TAG: ${{ contains(github.ref_name, '-') && 'next' || 'latest' }}
+        run: npm publish --workspace @apized/client --access public
       - name: Publish React adapter
-        run: npm publish --workspace @apized/react --registry https://npm.pkg.github.com --tag "${NPM_DIST_TAG}"
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NPM_DIST_TAG: ${{ contains(github.ref_name, '-') && 'next' || 'latest' }}
+        run: npm publish --workspace @apized/react --access public
       - name: Verify published package versions
         run: |
-          npm view "@apized/client@${GITHUB_REF_NAME}" version --registry=https://npm.pkg.github.com
-          npm view "@apized/react@${GITHUB_REF_NAME}" version --registry=https://npm.pkg.github.com
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          npm view "@apized/client@${GITHUB_REF_NAME}" version --registry=https://registry.npmjs.org
+          npm view "@apized/react@${GITHUB_REF_NAME}" version --registry=https://registry.npmjs.org

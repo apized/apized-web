@@ -17,7 +17,8 @@ try {
   const archives = ['client', 'react'].map(name => {
     const pkg = join(web, 'packages', name);
     const manifest = JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8'));
-    assert.equal(manifest.publishConfig?.registry, 'https://npm.pkg.github.com', `${name} must target GitHub Packages`);
+    assert.equal(manifest.publishConfig?.registry, 'https://registry.npmjs.org', `${name} must target npm`);
+    assert.equal(manifest.publishConfig?.access, 'public', `${name} must be public`);
     const [packed] = JSON.parse(run('npm', ['pack', '--json', '--pack-destination', temp], pkg));
     const paths = packed.files.map(file => file.path);
     assert(paths.includes('dist/index.js') && paths.includes('dist/index.cjs') && paths.includes('dist/index.d.ts'), `${name} must ship ESM, CommonJS, and declarations`);
