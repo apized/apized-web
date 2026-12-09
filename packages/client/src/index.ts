@@ -73,8 +73,23 @@ function query(url: URL, options: ListOptions, list: boolean): void {
   }).join(','));
 }
 
+const absoluteUrl = /^[a-z][a-z\d+.-]*:/i;
+
+/** Resolves an absolute base URL as-is and a relative one against the browser's location origin. */
+function resolveBase(value: string): URL {
+  if (!value) throw new TypeError('baseUrl is required');
+  if (absoluteUrl.test(value)) return new URL(value);
+  const origin = (globalThis as { location?: { origin?: unknown } }).location?.origin;
+  if (typeof origin !== 'string' || !origin || origin === 'null') throw new TypeError('relative baseUrl requires globalThis.location.origin; use an absolute HTTP(S) baseUrl outside a browser');
+  // Compare origins after parsing: the URL parser normalizes whitespace, backslashes and dot segments,
+  // so a raw-string check for "//" would miss forms that still change host.
+  const resolved = new URL(value, origin);
+  if (resolved.origin !== new URL(origin).origin) throw new TypeError('baseUrl must not be protocol-relative');
+  return resolved;
+}
+
 export function createClient(config: ClientOptions) {
-  const base = new URL(config.baseUrl);
+  const base = resolveBase(config.baseUrl);
   if (!['http:', 'https:'].includes(base.protocol) || base.username || base.password) throw new TypeError('baseUrl must be an HTTP(S) URL without credentials');
   if (!base.pathname.endsWith('/')) base.pathname += '/';
   if (base.search || base.hash) throw new TypeError('baseUrl must not contain a query or fragment');

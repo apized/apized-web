@@ -60,6 +60,8 @@ const page = await products.list({ page: 1, fields: ['id', 'name'] });
 await products.update('product-id', { name: 'Updated', version: 1 });
 ```
 
+`baseUrl` is either an absolute HTTP(S) URL or a path relative to the page, such as `/api/` or `api/`, which resolves against `globalThis.location.origin` when the client is created. Relative values throw a `TypeError` where no location origin exists, such as Node, so pass an absolute URL there. Absolute and relative values alike must not carry credentials, a query or fragment, or a protocol-relative `//host` form.
+
 Scoped paths can use whole-segment placeholders, for example `client.resource('organizations/[organization]/users', { organization: organizationId })`. Each required value must be a non-empty string and is URL-encoded as one segment; missing values and dot segments are rejected. Supply raw values, not pre-encoded values. This only constructs a URL: the application and server must enforce scope authorization, and intermediaries or servers may reject encoded slashes. Scoped CRUD was exercised with UUID scope values against a disposable Micronaut PostgreSQL sample using its locally resolved 2.0.0-SNAPSHOT, not 2.0.6; this does not establish authorization or support for other versions.
 
 For custom domain actions, `endpoint` uses the same relative paths and scoped placeholders without imposing a CRUD response shape:
