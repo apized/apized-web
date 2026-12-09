@@ -19,6 +19,36 @@ test('preserves JSON error bodies and propagates network failures', async () => 
   await assert.rejects(disconnected.get('id'), error => error === failure);
 });
 
+test('preserves HTTP error context when reading the response body fails', async () => {
+  const failure = new Error('body stream failed');
+  const response = new Response(new ReadableStream({ start(controller) { controller.error(failure); } }), { status: 503 });
+  await assert.rejects(withResponse(response).get('id'), error => {
+    assert.ok(error instanceof ApiError);
+    assert.equal(error.status, 503);
+    assert.equal(error.body, undefined);
+    assert.equal(error.response, response);
+    assert.equal(error.cause, failure);
+    return true;
+  });
+});
+
+test('propagates cancellation while reading an HTTP error response', async () => {
+  for (const reason of [new DOMException('Aborted', 'AbortError'), new Error('custom abort reason')]) {
+    const controller = new AbortController();
+    const response = new Response(new ReadableStream({ start(stream) { controller.abort(reason); stream.error(reason); } }), { status: 503 });
+    await assert.rejects(withResponse(response).get('id', { signal: controller.signal }), error => error === reason);
+  }
+  const abort = new DOMException('Aborted', 'AbortError');
+  const response = new Response(new ReadableStream({ start(stream) { stream.error(abort); } }), { status: 503 });
+  await assert.rejects(withResponse(response).get('id'), error => error === abort);
+});
+
+test('propagates body read failures on successful responses', async () => {
+  const failure = new Error('body stream failed');
+  const response = new Response(new ReadableStream({ start(controller) { controller.error(failure); } }));
+  await assert.rejects(withResponse(response).get('id'), error => error === failure);
+});
+
 test('forwards cancellation and lets request headers override rotating client headers', async () => {
   const controller = new AbortController();
   let captured;

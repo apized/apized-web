@@ -62,6 +62,18 @@ await products.update('product-id', { name: 'Updated', version: 1 });
 
 Scoped paths can use whole-segment placeholders, for example `client.resource('organizations/[organization]/users', { organization: organizationId })`. Each required value must be a non-empty string and is URL-encoded as one segment; missing values and dot segments are rejected. Supply raw values, not pre-encoded values. This only constructs a URL: the application and server must enforce scope authorization, and intermediaries or servers may reject encoded slashes. Scoped CRUD was exercised with UUID scope values against a disposable Micronaut PostgreSQL sample using its locally resolved 2.0.0-SNAPSHOT, not 2.0.6; this does not establish authorization or support for other versions.
 
+For custom domain actions, `endpoint` uses the same relative paths and scoped placeholders without imposing a CRUD response shape:
+
+```ts
+type Report = { id: string; total: number };
+const reports = await client.endpoint('organizations/[organization]/reports', { organization: organizationId })
+  .request<Report[]>('GET', { query: { active: true, tag: ['monthly', 'sales'] } });
+await client.endpoint('organizations/[organization]/rebuild', { organization: organizationId })
+  .request('POST', { body: { force: true }, response: 'none' });
+```
+
+Methods are `GET`, `POST`, `PUT`, `PATCH`, and `DELETE`. Query values are explicitly supplied strings, numbers, booleans, or arrays of these; arrays become repeated parameters. Request options also accept headers and an abort signal. Bodies are JSON-serialized. Responses default to JSON and the generic type is caller-supplied, not runtime validated. Use `response: 'none'` when no response body is needed; it returns `void`, including on a successful empty response. Dynamic `EndpointOptions` may return the declared type or `void`. Client credentials, rotating headers and error behavior are shared with CRUD. Custom endpoint behavior is tested with mock transport, not a live server.
+
 When using field selection, provide an explicit result type to `list<Result>()` or `get<Result>()` reflecting the fields actually requested. Updates send only the provided body; include the version where appropriate. HTTP errors throw `ApiError` with HTTP status and parsed JSON or text body. Successful reads and writes expecting a body throw `ResponseError` on empty or malformed JSON; DELETE accepts an empty body. Network and abort errors propagate unchanged. The caller owns authentication, CSRF/CORS policy and authorization UX; server authorization remains authoritative.
 
 Search values must be nonempty and cannot contain commas or operator characters (`!`, `=`, `~`, `<`, `>`). The inspected server parser identifies operators anywhere in the term and splits on them, so URL encoding alone does not make these values safe. Single-value `<>` (in) and `<!>` (not in) are supported by the client and tested against Micronaut 2.0.6. In that server test, a comma-separated two-value form only applied the first value, so the client rejects comma-containing values; other engines and versions require independent verification. The client also rejects nested search pending end-to-end verification and accepts only root-level sort fields for portability. Field selection can still drill into relationships. The client cannot verify whether a root field exists or is a JSON/metadata field; configure application-owned allowlists where appropriate, and never rely on search as an authorization boundary. Do not send untrusted values to metadata/JSON search: the inspected 2.0.6 Micronaut PostgreSQL implementation potentially interpolates them into SQL, including for a root JSON field. Server-side fixes and adversarial tests are necessary.

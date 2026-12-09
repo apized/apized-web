@@ -11,6 +11,7 @@ export interface SearchTerm { field: string; operator: SearchOperator; value: st
 export interface SortTerm { field: string; direction: 'asc' | 'desc'; }
 export interface RequestOptions { fields?: string[]; headers?: HeadersInit; signal?: AbortSignal; }
 export interface ListOptions extends RequestOptions { page?: number; pageSize?: number; search?: SearchTerm[]; sort?: SortTerm[]; }
+export interface EndpointOptions { body?: unknown; query?: Record<string, string | number | boolean | readonly (string | number | boolean)[]>; headers?: HeadersInit; signal?: AbortSignal; response?: 'json' | 'none'; }
 export interface ClientOptions {
   baseUrl: string;
   fetch?: typeof fetch;
@@ -19,8 +20,8 @@ export interface ClientOptions {
 }
 
 export class ApiError extends Error {
-  constructor(public readonly status: number, public readonly body: unknown, public readonly response: Response) {
-    super(`Apized request failed (${status})`);
+  constructor(public readonly status: number, public readonly body: unknown, public readonly response: Response, options?: ErrorOptions) {
+    super(`Apized request failed (${status})`, options);
     this.name = 'ApiError';
   }
 }
@@ -80,7 +81,7 @@ export function createClient(config: ClientOptions) {
   const transport = config.fetch ?? globalThis.fetch;
   if (!transport) throw new TypeError('fetch is not available');
 
-  function resource<T>(path: string, scope: Record<string, string> = {}) {
+  function target<T>(path: string, scope: Record<string, string> = {}) {
     if (!path || path.startsWith('//') || /^[a-z][a-z\d+.-]*:/i.test(path) || /[?#]/.test(path)) throw new TypeError('resource path must be a relative path without query or fragment');
     const segments = path.replace(/^\/+|\/+$/g, '').split('/');
     const encoded = segments.map(segment => {
@@ -97,18 +98,31 @@ export function createClient(config: ClientOptions) {
     });
     const root = new URL(encoded.join('/'), base);
 
-    async function request<R>(method: string, id: string | undefined, body: unknown, options: ListOptions = {}, list = false, expectsBody = true): Promise<R> {
+    async function request<R>(method: string, id: string | undefined, body: unknown, options: ListOptions = {}, list = false, expectsBody = true, params?: EndpointOptions['query']): Promise<R> {
       const url = new URL(root);
       if (id !== undefined) {
         if (!id || id === '.' || id === '..') throw new TypeError('Invalid resource id');
         url.pathname += `/${encodeURIComponent(id)}`;
       }
       query(url, options, list);
+      if (params) for (const [key, value] of Object.entries(params)) {
+        for (const item of Array.isArray(value) ? value : [value]) {
+          if (!['string', 'number', 'boolean'].includes(typeof item) || (typeof item === 'number' && !Number.isFinite(item))) throw new TypeError('Invalid query value');
+          url.searchParams.append(key, String(item));
+        }
+      }
       const headers = new Headers(typeof config.headers === 'function' ? await config.headers() : config.headers);
       new Headers(options.headers).forEach((value, key) => headers.set(key, value));
       if (body !== undefined && !headers.has('content-type')) headers.set('content-type', 'application/json');
       const response = await transport(url, { method, headers, signal: options.signal, credentials: config.credentials, body: body === undefined ? undefined : JSON.stringify(body) });
-      const text = await response.text();
+      let text: string;
+      try {
+        text = await response.text();
+      } catch (cause) {
+        if (options.signal?.aborted || (cause instanceof Error && cause.name === 'AbortError')) throw cause;
+        if (!response.ok) throw new ApiError(response.status, undefined, response, { cause });
+        throw cause;
+      }
       let parsed: unknown = undefined;
       let validJson = false;
       if (text) {
@@ -120,12 +134,30 @@ export function createClient(config: ClientOptions) {
     }
 
     return {
-      list: <R = T>(options?: ListOptions) => request<Page<R>>('GET', undefined, undefined, options, true),
-      get: <R = T>(id: string, options?: RequestOptions) => request<R>('GET', id, undefined, options),
-      create: <R = T>(body: unknown, options?: RequestOptions) => request<R>('POST', undefined, body, options),
-      update: <R = T>(id: string, body: Partial<T>, options?: RequestOptions) => request<R>('PUT', id, body, options),
-      remove: (id: string, options?: RequestOptions) => request<void>('DELETE', id, undefined, options, false, false),
+      request,
+      resource: {
+        list: <R = T>(options?: ListOptions) => request<Page<R>>('GET', undefined, undefined, options, true),
+        get: <R = T>(id: string, options?: RequestOptions) => request<R>('GET', id, undefined, options),
+        create: <R = T>(body: unknown, options?: RequestOptions) => request<R>('POST', undefined, body, options),
+        update: <R = T>(id: string, body: Partial<T>, options?: RequestOptions) => request<R>('PUT', id, body, options),
+        remove: (id: string, options?: RequestOptions) => request<void>('DELETE', id, undefined, options, false, false),
+      },
     };
   }
-  return { resource };
+  function resource<T>(path: string, scope?: Record<string, string>) {
+    return target<T>(path, scope).resource;
+  }
+  function endpoint(path: string, scope?: Record<string, string>) {
+    const { request } = target<unknown>(path, scope);
+    function call<R>(method: string, options: EndpointOptions & { response: 'none' }): Promise<void>;
+    function call<R>(method: string, options?: EndpointOptions & { response?: 'json' }): Promise<R>;
+    function call<R>(method: string, options: EndpointOptions): Promise<R | void>;
+    function call<R>(method: string, options: EndpointOptions = {}): Promise<R | void> {
+      if (!/^(GET|POST|PUT|PATCH|DELETE)$/.test(method)) throw new TypeError('Unsupported endpoint method');
+      if (options.response !== undefined && options.response !== 'json' && options.response !== 'none') throw new TypeError('Unsupported response mode');
+      return request<R>(method, undefined, options.body, options, false, options.response !== 'none', options.query);
+    }
+    return { request: call };
+  }
+  return { resource, endpoint };
 }

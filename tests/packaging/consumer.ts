@@ -1,10 +1,19 @@
-import { createClient, type Page } from '@apized/client';
+import { createClient, type Page, type EndpointOptions } from '@apized/client';
 import { ApizedProvider, useApizedGet, useApizedList, useApizedCreate, useApizedUpdate, type ApizedClient } from '@apized/react';
 import { createElement } from 'react';
 
 type Item = { id: string; name: string };
 const client: ApizedClient = createClient({ baseUrl: 'https://example.test/' });
 const result: Promise<Page<Item>> = client.resource<Item>('items').list();
+const endpoint = client.endpoint('organizations/[organization]/actions', { organization: 'one' });
+const items: Promise<Item[]> = endpoint.request<Item[]>('GET', { query: { active: true } });
+const empty: Promise<void> = endpoint.request('POST', { response: 'none' });
+const dynamicOptions: EndpointOptions = { response: Math.random() > 0.5 ? 'json' : 'none' };
+const dynamic: Promise<Item[] | void> = endpoint.request<Item[]>('GET', dynamicOptions);
+void items; void empty; void dynamic;
+// @ts-expect-error a no-content response is not an array
+const invalid: Promise<Item[]> = endpoint.request<Item[]>('GET', dynamicOptions);
+void invalid;
 function ItemView() {
   const query = useApizedGet<Item, Pick<Item, 'id'>>(['item', '1'], 'items', '1', { fields: ['id'] });
   const list = useApizedList<Item, Pick<Item, 'id'>>(['items'], 'items', { fields: ['id'] });
