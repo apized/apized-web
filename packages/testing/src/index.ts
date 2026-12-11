@@ -7,6 +7,10 @@ export interface RecordedRequest {
   method: string;
   body: unknown;
   headers: Record<string, string>;
+  /** The credential mode the client sent, which a cookie-authorised request depends on. */
+  credentials: RequestCredentials | undefined;
+  /** The abort signal, so a test can assert a request is cancellable rather than just "sent". */
+  signal: AbortSignal | undefined;
   /** The raw input, for a caller that needs the full URL. */
   url: string;
 }
@@ -70,6 +74,8 @@ export function fakeTransport(replies: Reply[], options: { strict?: boolean } = 
         method: (init?.method ?? request?.method ?? 'GET').toUpperCase(),
         body: typeof init?.body === 'string' ? JSON.parse(init.body) : init?.body,
         headers: headersOf(init?.headers),
+        credentials: init?.credentials,
+        signal: init?.signal ?? undefined,
         url: typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url,
       });
       if (options.strict && index >= replies.length) throw new Error(`fakeTransport received more requests than the ${replies.length} queued replies`);

@@ -16,6 +16,25 @@ test('records the path, verb and body the client actually sent', async () => {
   assert.equal(transport.last.headers['content-type'], undefined);
 });
 
+test('records the credential mode and the abort signal, not just the request line', async () => {
+  // A cookie-authorised application asserts on credentials, and a cancellable one on the signal;
+  // neither is derivable from the path, so the fake has to record them.
+  const transport = fakeTransport([jsonReply(fakePage([]))]);
+  const controller = new AbortController();
+  const client = createClient({ baseUrl: 'https://example.test', fetch: transport.fetch, credentials: 'include' });
+  await client.resource('items').list({ signal: controller.signal });
+  assert.equal(transport.last.credentials, 'include');
+  assert.equal(transport.last.signal, controller.signal);
+});
+
+test('a request without credentials or a signal records neither', async () => {
+  const transport = fakeTransport([jsonReply(fakePage([]))]);
+  const client = createClient({ baseUrl: 'https://example.test', fetch: transport.fetch });
+  await client.resource('items').list();
+  assert.equal(transport.last.credentials, undefined);
+  assert.equal(transport.last.signal, undefined);
+});
+
 test('records a JSON body as a value, not a string', async () => {
   const transport = fakeTransport([jsonReply({ id: '1' })]);
   const client = createClient({ baseUrl: 'https://example.test', fetch: transport.fetch });
