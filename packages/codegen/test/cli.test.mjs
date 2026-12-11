@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +17,21 @@ function workspace(t) {
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   return directory;
 }
+
+test('the binary works through a symlink, which is how a package installs it', () => {
+  // node_modules/.bin/<name> is a symlink, so argv[1] is the link while import.meta.url is the real
+  // file. Comparing them unresolved made the published binary exit 0 printing nothing.
+  const directory = mkdtempSync(join(tmpdir(), 'apized-codegen-bin-'));
+  try {
+    const link = join(directory, 'apized-codegen');
+    symlinkSync(cli, link);
+    const result = spawnSync(process.execPath, [link, '--help'], { encoding: 'utf8' });
+    assert.equal(result.status, 0);
+    assert.match(result.stdout, /Usage: apized-codegen/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
 
 test('writes the generated file and creates parent directories', (t) => {
   const directory = workspace(t);

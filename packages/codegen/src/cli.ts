@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { realpathSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -193,7 +194,26 @@ export async function run(argv: readonly string[], io: RunIo = { out: text => pr
   return 0;
 }
 
-const invokedDirectly = process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (invokedDirectly) {
+/**
+ * Whether this module is the program being run.
+ *
+ * A package binary is a symlink into node_modules, so `process.argv[1]` is the link while
+ * `import.meta.url` is the real file. Comparing them unresolved made `apized-codegen` and
+ * `node_modules/.bin/apized-codegen` exit 0 printing nothing, because neither side looked like a
+ * direct invocation.
+ */
+function invokedDirectly(): boolean {
+  const entry = process.argv[1];
+  if (entry === undefined) return false;
+  const self = fileURLToPath(import.meta.url);
+  if (resolve(entry) === self) return true;
+  try {
+    return realpathSync(entry) === realpathSync(self);
+  } catch {
+    return false;
+  }
+}
+
+if (invokedDirectly()) {
   process.exitCode = await run(process.argv.slice(2));
 }
