@@ -148,6 +148,35 @@ term and splits on commas, so no reliable general value grammar can be published
 | `expandable` | Structurally selectable via `fields`. Never implies filterability, authorization, or that the value is present. |
 | `relation` | `{ kind, target, local }` plus `federation: { api, type, uri }` when federated. |
 
+Enum and array fields need their members, which the first draft omitted:
+
+- `enum` fields must carry `values: string[]`. Without it the generated type is `string`, and no
+  members are invented.
+- `array` fields may carry `items` (`string`, `number`, `boolean`, `uuid`, `timestamp`, `object`,
+  `unknown`). Without it the generated type is `unknown[]`.
+
+Defaults, so that absent means "unknown" rather than "assume the permissive case":
+
+- Absent `readable` or `writable` means **true** — a field with no serialization annotation is
+  serialized both ways.
+- Every **capability** flag (`searchable`, `sortable`, `expandable`) defaults to **false**. Absence
+  never grants a capability.
+- Absent `controller` is derived from whether operations are declared. `controller: false` with
+  operations, and `controller: true` with none, are both inconsistent and must be refused.
+- Absent `relation.local` is derived from whether the target is a declared model. `local: true` with
+  an undeclared target, or `local: false` without a federation descriptor, must be refused.
+- `method` must match the canonical verb for its `kind` (list/get `GET`, create `POST`, update
+  `PUT`, remove `DELETE`); a conflicting pair is an inconsistent contract.
+
+Response optionality is deliberately narrow. A generated response type marks a field required only
+when it is the identifier (`id`) or carries `version: true`. Everything else is optional, because the
+artifact cannot express nullability and claiming presence would invent a guarantee. `requiredByDeclaredConstraint`
+describes creation, not response presence. For updates, a field is required only when
+`requiredOnUpdate: true` is declared, and otherwise every field is optional.
+
+A writable relation field is typed as the target's response type or a minimal `{ id }` reference;
+federated targets stay `unknown` plus the federation descriptor rather than a fabricated schema.
+
 `relation.kind` is the JPA association kind — `oneToOne`, `manyToOne`, `oneToMany`, `manyToMany` —
 not a lossy `one`/`many`, because ownership matters for writes. A federated target is an arbitrary
 string that may not be a local model: emit `local: false` with the federation descriptor and do not
