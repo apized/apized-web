@@ -1,0 +1,1761 @@
+openapi: 3.0.1
+info:
+  title: LaaS Advert API
+  description: |
+    Manage rental advertising and viewing availability for properties.
+  version: 0.0.1
+paths:
+  /adverts:
+    get:
+      tags:
+      - Advert
+      summary: List
+      description: |2+
+
+      operationId: List Advert
+      parameters:
+      - name: sort
+        in: query
+        explode: false
+        schema:
+          type: array
+          nullable: true
+          items:
+            $ref: "#/components/schemas/SortTerm"
+          default:
+          - ""
+      - name: search
+        in: query
+        explode: false
+        schema:
+          type: array
+          nullable: true
+          items:
+            $ref: "#/components/schemas/SearchTerm"
+          default:
+          - ""
+      - name: page
+        in: query
+        explode: false
+        schema:
+          type: integer
+          format: int32
+          nullable: true
+          default: 1
+      - name: pageSize
+        in: query
+        explode: false
+        schema:
+          type: integer
+          format: int32
+          nullable: true
+          default: 50
+      responses:
+        "200":
+          description: List Advert 200 response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Page_Advert_"
+      security:
+      - bearerAuth: []
+    post:
+      tags:
+      - Advert
+      summary: Create
+      description: |2+
+
+      operationId: Create Advert
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Advert"
+        required: true
+      responses:
+        "200":
+          description: Create Advert 200 response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Advert"
+      security:
+      - bearerAuth: []
+  /adverts/{advertId}/viewings:
+    get:
+      tags:
+      - Viewing
+      summary: List
+      description: |2+
+
+      operationId: List Viewing
+      parameters:
+      - name: sort
+        in: query
+        explode: false
+        schema:
+          type: array
+          nullable: true
+          items:
+            $ref: "#/components/schemas/SortTerm"
+          default:
+          - ""
+      - name: search
+        in: query
+        explode: false
+        schema:
+          type: array
+          nullable: true
+          items:
+            $ref: "#/components/schemas/SearchTerm"
+          default:
+          - ""
+      - name: page
+        in: query
+        explode: false
+        schema:
+          type: integer
+          format: int32
+          nullable: true
+          default: 1
+      - name: advertId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: pageSize
+        in: query
+        explode: false
+        schema:
+          type: integer
+          format: int32
+          nullable: true
+          default: 50
+      responses:
+        "200":
+          description: List Viewing 200 response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Page_Viewing_"
+      security:
+      - bearerAuth: []
+    post:
+      tags:
+      - Viewing
+      summary: Create
+      description: |2+
+
+      operationId: Create Viewing
+      parameters:
+      - name: advertId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Viewing"
+        required: true
+      responses:
+        "200":
+          description: Create Viewing 200 response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Viewing"
+      security:
+      - bearerAuth: []
+  /adverts/{advertId}/viewings/{id}:
+    get:
+      tags:
+      - Viewing
+      summary: Get
+      description: |2+
+
+      operationId: Get Viewing
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: advertId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: Get Viewing 200 response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Viewing"
+      security:
+      - bearerAuth: []
+    put:
+      tags:
+      - Viewing
+      summary: Update
+      description: |2+
+
+      operationId: Update Viewing
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: advertId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Viewing"
+        required: true
+      responses:
+        "200":
+          description: Update Viewing 200 response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Viewing"
+      security:
+      - bearerAuth: []
+  /adverts/{advertId}/viewings/{viewingId}/cancellation:
+    post:
+      operationId: cancel
+      parameters:
+      - name: advertId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: viewingId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CancelViewingRequest"
+        required: true
+      responses:
+        "200":
+          description: cancel 200 response
+          content:
+            application/json:
+              schema:
+                type: object
+  /adverts/{advertId}/viewings/{viewingId}/tenantRegistrations:
+    get:
+      tags:
+      - TenantRegistration
+      summary: List
+      description: |2+
+
+      operationId: List TenantRegistration
+      parameters:
+      - name: sort
+        in: query
+        explode: false
+        schema:
+          type: array
+          nullable: true
+          items:
+            $ref: "#/components/schemas/SortTerm"
+          default:
+          - ""
+      - name: search
+        in: query
+        explode: false
+        schema:
+          type: array
+          nullable: true
+          items:
+            $ref: "#/components/schemas/SearchTerm"
+          default:
+          - ""
+      - name: viewingId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: page
+        in: query
+        explode: false
+        schema:
+          type: integer
+          format: int32
+          nullable: true
+          default: 1
+      - name: advertId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: pageSize
+        in: query
+        explode: false
+        schema:
+          type: integer
+          format: int32
+          nullable: true
+          default: 50
+      responses:
+        "200":
+          description: List TenantRegistration 200 response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Page_TenantRegistration_"
+      security:
+      - bearerAuth: []
+  /adverts/{advertId}/viewings/{viewingId}/tenantRegistrations/{id}:
+    get:
+      tags:
+      - TenantRegistration
+      summary: Get
+      description: |2+
+
+      operationId: Get TenantRegistration
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: advertId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: viewingId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: Get TenantRegistration 200 response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TenantRegistration"
+      security:
+      - bearerAuth: []
+    put:
+      tags:
+      - TenantRegistration
+      summary: Update
+      description: |2+
+
+      operationId: Update TenantRegistration
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: advertId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: viewingId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TenantRegistration"
+        required: true
+      responses:
+        "200":
+          description: Update TenantRegistration 200 response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TenantRegistration"
+      security:
+      - bearerAuth: []
+  /adverts/{advertId}/viewings/{viewingId}/tenantRegistrations/{registrationId}/cancellation:
+    post:
+      operationId: cancel_1
+      parameters:
+      - name: advertId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: viewingId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: registrationId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CancelViewingRequest"
+        required: true
+      responses:
+        "200":
+          description: cancel_1 200 response
+          content:
+            application/json:
+              schema:
+                type: object
+  /adverts/{id}:
+    get:
+      tags:
+      - Advert
+      summary: Get
+      description: |2+
+
+      operationId: Get Advert
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: Get Advert 200 response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Advert"
+      security:
+      - bearerAuth: []
+    put:
+      tags:
+      - Advert
+      summary: Update
+      description: |2+
+
+      operationId: Update Advert
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Advert"
+        required: true
+      responses:
+        "200":
+          description: Update Advert 200 response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Advert"
+      security:
+      - bearerAuth: []
+    delete:
+      tags:
+      - Advert
+      summary: Delete
+      description: |2+
+
+      operationId: Delete Advert
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: Delete Advert 200 response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Advert"
+      security:
+      - bearerAuth: []
+  /enquiries:
+    get:
+      tags:
+      - Enquiry
+      summary: List
+      description: |2+
+
+      operationId: List Enquiry
+      parameters:
+      - name: sort
+        in: query
+        explode: false
+        schema:
+          type: array
+          nullable: true
+          items:
+            $ref: "#/components/schemas/SortTerm"
+          default:
+          - ""
+      - name: page
+        in: query
+        explode: false
+        schema:
+          type: integer
+          format: int32
+          nullable: true
+          default: 1
+      - name: search
+        in: query
+        explode: false
+        schema:
+          type: array
+          nullable: true
+          items:
+            $ref: "#/components/schemas/SearchTerm"
+          default:
+          - ""
+      - name: pageSize
+        in: query
+        explode: false
+        schema:
+          type: integer
+          format: int32
+          nullable: true
+          default: 50
+      responses:
+        "200":
+          description: List Enquiry 200 response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Page_Enquiry_"
+      security:
+      - bearerAuth: []
+  /enquiries/{id}:
+    get:
+      tags:
+      - Enquiry
+      summary: Get
+      description: |2+
+
+      operationId: Get Enquiry
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: Get Enquiry 200 response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Enquiry"
+      security:
+      - bearerAuth: []
+    put:
+      tags:
+      - Enquiry
+      summary: Update
+      description: |2+
+
+      operationId: Update Enquiry
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Enquiry"
+        required: true
+      responses:
+        "200":
+          description: Update Enquiry 200 response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Enquiry"
+      security:
+      - bearerAuth: []
+  /public/adverts:
+    get:
+      tags:
+      - Public advert
+      summary: List live adverts
+      description: Returns only adverts that are both published and available.
+      operationId: List Public Adverts
+      parameters:
+      - name: page
+        in: query
+        explode: false
+        schema:
+          type: integer
+          format: int32
+          nullable: true
+          default: 1
+      - name: pageSize
+        in: query
+        explode: false
+        schema:
+          type: integer
+          format: int32
+          nullable: true
+          default: 50
+      - name: sort
+        in: query
+        explode: false
+        schema:
+          type: array
+          nullable: true
+          items:
+            $ref: "#/components/schemas/SortTerm"
+          default:
+          - ""
+      responses:
+        "200":
+          description: List Public Adverts 200 response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Page_PublicAdvert_"
+  /public/adverts/pages/{locale}/{slug}:
+    get:
+      summary: "A deliberately small, indexable document for the public SPA route."
+      description: "A deliberately small, indexable document for the public SPA route.\
+        \ The public nginx deployment proxies /{locale}/homes/{slug} here; the stable\
+        \ Vite assets then take over and render the regular interactive page."
+      operationId: page
+      parameters:
+      - name: locale
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: slug
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: page 200 response
+          content:
+            text/html:
+              schema:
+                type: string
+  /public/adverts/sitemap.xml:
+    get:
+      operationId: sitemap
+      responses:
+        "200":
+          description: sitemap 200 response
+          content:
+            application/xml:
+              schema:
+                type: string
+  /public/adverts/{slug}:
+    get:
+      tags:
+      - Public advert
+      summary: Get one live advert
+      operationId: get
+      parameters:
+      - name: slug
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: get 200 response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicAdvert"
+  /public/adverts/{slug}/enquiries:
+    post:
+      tags:
+      - Public enquiry
+      summary: Create a public enquiry
+      operationId: create
+      parameters:
+      - name: slug
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PublicEnquiryRequest"
+        required: true
+      responses:
+        "200":
+          description: create 200 response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicEnquiryReceipt"
+  /public/adverts/{slug}/viewings:
+    get:
+      operationId: list
+      parameters:
+      - name: slug
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: list 200 response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PublicViewingSession"
+  /public/areas:
+    get:
+      operationId: list_1
+      responses:
+        "200":
+          description: list_1 200 response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Page_PublicArea_"
+  /public/areas/sitemap.xml:
+    get:
+      operationId: sitemap_1
+      responses:
+        "200":
+          description: sitemap_1 200 response
+          content:
+            application/xml:
+              schema:
+                type: string
+  /viewing-registrations:
+    get:
+      operationId: list_2
+      responses:
+        "200":
+          description: list_2 200 response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ViewingRegistrationResponse"
+    post:
+      operationId: create_1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuthenticatedViewingRegistrationRequest"
+        required: true
+      responses:
+        "200":
+          description: create_1 200 response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ViewingRegistrationResponse"
+  /viewing-registrations/{id}:
+    get:
+      operationId: get_1
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: get_1 200 response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ViewingRegistrationResponse"
+    put:
+      operationId: update
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateViewingRegistrationRequest"
+        required: true
+      responses:
+        "200":
+          description: update 200 response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ViewingRegistrationResponse"
+    delete:
+      operationId: cancel_2
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: cancel_2 200 response
+          content:
+            application/json:
+              schema:
+                type: object
+  /viewing-registrations/{id}/arrival:
+    get:
+      operationId: arrival
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: arrival 200 response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArrivalDetails"
+components:
+  schemas:
+    Advert:
+      type: object
+      allOf:
+      - $ref: "#/components/schemas/BaseModel"
+      - type: object
+        properties:
+          id:
+            type: string
+            format: uuid
+            readOnly: true
+          property:
+            type: string
+            format: uuid
+          unit:
+            type: string
+            description: The selected unit belongs to the property domain. Property
+              is retained for established authorization and backwards-compatible management
+              semantics.
+            format: uuid
+          published:
+            type: boolean
+          available:
+            type: boolean
+          title:
+            maxLength: 160
+            type: string
+          publicDescription:
+            maxLength: 2048
+            type: string
+          monthlyPrice:
+            minimum: 0.01
+            type: number
+          currency:
+            maxLength: 3
+            minLength: 3
+            type: string
+          availableFrom:
+            type: string
+            format: date
+          billsIncluded:
+            type: boolean
+          locationLabel:
+            maxLength: 160
+            type: string
+            description: Legacy internal label retained for database compatibility.
+              Public responses derive their location from the property-owned Area
+              instead.
+          slug:
+            maxLength: 180
+            type: string
+          includedServices:
+            maxLength: 1024
+            type: string
+          utilityAllowanceAmount:
+            type: number
+          utilityAllowancePeriod:
+            maxLength: 32
+            type: string
+          utilityOverageTerms:
+            maxLength: 1024
+            type: string
+          depositAmount:
+            type: number
+          oneOffCosts:
+            maxLength: 1024
+            type: string
+          minimumStayMonths:
+            type: integer
+            format: int32
+          preferredStayMonths:
+            type: integer
+            format: int32
+          maximumOccupants:
+            type: integer
+            format: int32
+          timingConditions:
+            maxLength: 1024
+            type: string
+          cleaningAvailable:
+            type: boolean
+          cleaningFrequency:
+            maxLength: 160
+            type: string
+          cleaningScope:
+            maxLength: 1024
+            type: string
+          cleaningIncluded:
+            type: boolean
+          cleaningPrice:
+            type: number
+          viewingEligible:
+            type: boolean
+          reservationEligible:
+            type: boolean
+    ArrivalDetails:
+      required:
+      - address
+      - instructions
+      type: object
+      properties:
+        address:
+          type: string
+        instructions:
+          type: string
+    AuthenticatedViewingRegistrationRequest:
+      required:
+      - partySize
+      - viewingId
+      type: object
+      properties:
+        viewingId:
+          type: string
+          format: uuid
+        partySize:
+          maximum: 8
+          minimum: 1
+          type: integer
+          format: int32
+    BaseModel:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        version:
+          type: integer
+          format: int64
+        createdBy:
+          type: string
+          format: uuid
+          readOnly: true
+        createdAt:
+          type: string
+          format: date-time
+          readOnly: true
+        lastUpdatedBy:
+          type: string
+          format: uuid
+          readOnly: true
+        lastUpdatedAt:
+          type: string
+          format: date-time
+          readOnly: true
+        metadata:
+          type: object
+          additionalProperties:
+            type: object
+    CancelViewingRequest:
+      required:
+      - reason
+      type: object
+      properties:
+        reason:
+          maxLength: 512
+          minLength: 1
+          type: string
+    Enquiry:
+      required:
+      - advert
+      - email
+      - intendedMoveIn
+      - intendedStayMonths
+      - listingSlug
+      - name
+      - occupantCount
+      - requestType
+      type: object
+      allOf:
+      - $ref: "#/components/schemas/BaseModel"
+      - type: object
+        properties:
+          id:
+            type: string
+            format: uuid
+            readOnly: true
+          advert:
+            type: string
+            format: uuid
+          listingSlug:
+            maxLength: 160
+            type: string
+          requestType:
+            maxLength: 32
+            type: string
+          name:
+            maxLength: 160
+            type: string
+          email:
+            maxLength: 255
+            type: string
+            format: email
+          phone:
+            maxLength: 64
+            type: string
+          intendedMoveIn:
+            type: string
+            format: date
+          intendedStayMonths:
+            type: integer
+            format: int32
+          occupantCount:
+            type: integer
+            format: int32
+          message:
+            maxLength: 2048
+            type: string
+          arrivalContext:
+            maxLength: 1024
+            type: string
+          privacyConsent:
+            type: boolean
+          status:
+            type: string
+          firstRespondedAt:
+            type: string
+            format: date-time
+          lossReason:
+            maxLength: 512
+            type: string
+    Page_Advert_:
+      required:
+      - content
+      - page
+      - pageSize
+      - total
+      - totalPages
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/Advert"
+        page:
+          type: integer
+          format: int32
+        pageSize:
+          type: integer
+          format: int32
+        totalPages:
+          type: integer
+          format: int32
+        total:
+          type: integer
+          format: int64
+    Page_Enquiry_:
+      required:
+      - content
+      - page
+      - pageSize
+      - total
+      - totalPages
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/Enquiry"
+        page:
+          type: integer
+          format: int32
+        pageSize:
+          type: integer
+          format: int32
+        totalPages:
+          type: integer
+          format: int32
+        total:
+          type: integer
+          format: int64
+    Page_PublicAdvert_:
+      required:
+      - content
+      - page
+      - pageSize
+      - total
+      - totalPages
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/PublicAdvert"
+        page:
+          type: integer
+          format: int32
+        pageSize:
+          type: integer
+          format: int32
+        totalPages:
+          type: integer
+          format: int32
+        total:
+          type: integer
+          format: int64
+    Page_PublicArea_:
+      required:
+      - content
+      - page
+      - pageSize
+      - total
+      - totalPages
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/PublicArea"
+        page:
+          type: integer
+          format: int32
+        pageSize:
+          type: integer
+          format: int32
+        totalPages:
+          type: integer
+          format: int32
+        total:
+          type: integer
+          format: int64
+    Page_TenantRegistration_:
+      required:
+      - content
+      - page
+      - pageSize
+      - total
+      - totalPages
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/TenantRegistration"
+        page:
+          type: integer
+          format: int32
+        pageSize:
+          type: integer
+          format: int32
+        totalPages:
+          type: integer
+          format: int32
+        total:
+          type: integer
+          format: int64
+    Page_Viewing_:
+      required:
+      - content
+      - page
+      - pageSize
+      - total
+      - totalPages
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/Viewing"
+        page:
+          type: integer
+          format: int32
+        pageSize:
+          type: integer
+          format: int32
+        totalPages:
+          type: integer
+          format: int32
+        total:
+          type: integer
+          format: int64
+    PublicAdvert:
+      required:
+      - accessibilityFeatures
+      - accommodationType
+      - airConditioning
+      - amenities
+      - area
+      - availableFrom
+      - bathroomArrangement
+      - billsIncluded
+      - cleaningAvailable
+      - cleaningFrequency
+      - cleaningIncluded
+      - cleaningPrice
+      - cleaningScope
+      - currency
+      - depositAmount
+      - description
+      - furnished
+      - heating
+      - includedServices
+      - kitchenArrangement
+      - locationLabel
+      - maximumOccupants
+      - media
+      - minimumStayMonths
+      - monthlyPrice
+      - oneOffCosts
+      - outdoorSpaces
+      - preferredStayMonths
+      - privateSpaces
+      - reservationEligible
+      - sharedSpaces
+      - slug
+      - timingConditions
+      - title
+      - utilityAllowanceAmount
+      - utilityAllowancePeriod
+      - utilityOverageTerms
+      - viewingEligible
+      - wifi
+      type: object
+      properties:
+        slug:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        monthlyPrice:
+          type: number
+        currency:
+          type: string
+        accommodationType:
+          type: string
+        availableFrom:
+          type: string
+          format: date
+        billsIncluded:
+          type: boolean
+        area:
+          $ref: "#/components/schemas/PublicAdvert.PublicAreaSummary"
+        locationLabel:
+          type: string
+        includedServices:
+          type: string
+        utilityAllowanceAmount:
+          type: number
+        utilityAllowancePeriod:
+          type: string
+        utilityOverageTerms:
+          type: string
+        depositAmount:
+          type: number
+        oneOffCosts:
+          type: string
+        minimumStayMonths:
+          type: integer
+          format: int32
+        preferredStayMonths:
+          type: integer
+          format: int32
+        maximumOccupants:
+          type: integer
+          format: int32
+        timingConditions:
+          type: string
+        cleaningAvailable:
+          type: boolean
+        cleaningFrequency:
+          type: string
+        cleaningScope:
+          type: string
+        cleaningIncluded:
+          type: boolean
+        cleaningPrice:
+          type: number
+        viewingEligible:
+          type: boolean
+        reservationEligible:
+          type: boolean
+        furnished:
+          type: boolean
+        bathroomArrangement:
+          type: string
+        kitchenArrangement:
+          type: string
+        wifi:
+          type: boolean
+        heating:
+          type: boolean
+        airConditioning:
+          type: boolean
+        amenities:
+          type: string
+        privateSpaces:
+          type: string
+        sharedSpaces:
+          type: string
+        outdoorSpaces:
+          type: string
+        accessibilityFeatures:
+          type: string
+        media:
+          type: array
+          items:
+            $ref: "#/components/schemas/PublicAdvert.PublicMedia"
+      description: Explicit allowlist for public published advert data.
+    PublicAdvert.PublicAreaSummary:
+      required:
+      - name
+      - slug
+      type: object
+      properties:
+        slug:
+          type: string
+        name:
+          type: string
+    PublicAdvert.PublicMedia:
+      required:
+      - altText
+      - caption
+      - category
+      - data
+      - mime
+      - name
+      type: object
+      properties:
+        name:
+          type: string
+        mime:
+          type: string
+        data:
+          type: string
+        caption:
+          type: string
+        altText:
+          type: string
+        category:
+          type: string
+    PublicArea:
+      required:
+      - considerEn
+      - considerPt
+      - dailyRhythmEn
+      - dailyRhythmPt
+      - fitEn
+      - fitPt
+      - lookForEn
+      - lookForPt
+      - name
+      - questionsEn
+      - questionsPt
+      - slug
+      - summaryEn
+      - summaryPt
+      type: object
+      properties:
+        slug:
+          type: string
+        name:
+          type: string
+        fitEn:
+          type: string
+        fitPt:
+          type: string
+        summaryEn:
+          type: string
+        summaryPt:
+          type: string
+        dailyRhythmEn:
+          type: string
+        dailyRhythmPt:
+          type: string
+        considerEn:
+          type: string
+        considerPt:
+          type: string
+        lookForEn:
+          type: string
+        lookForPt:
+          type: string
+        questionsEn:
+          type: array
+          items:
+            type: string
+        questionsPt:
+          type: array
+          items:
+            type: string
+    PublicEnquiryReceipt:
+      required:
+      - message
+      - reference
+      - status
+      type: object
+      properties:
+        reference:
+          type: string
+          format: uuid
+        status:
+          type: string
+        message:
+          type: string
+    PublicEnquiryRequest:
+      required:
+      - arrivalContext
+      - email
+      - intendedMoveIn
+      - intendedStayMonths
+      - message
+      - name
+      - occupantCount
+      - phone
+      - privacyConsent
+      - requestType
+      - website
+      type: object
+      properties:
+        requestType:
+          maxLength: 32
+          minLength: 1
+          type: string
+        name:
+          maxLength: 160
+          minLength: 1
+          type: string
+        email:
+          maxLength: 255
+          minLength: 1
+          type: string
+          format: email
+        phone:
+          maxLength: 64
+          type: string
+        intendedMoveIn:
+          type: string
+          format: date
+        intendedStayMonths:
+          maximum: 60
+          minimum: 1
+          type: integer
+          format: int32
+        occupantCount:
+          maximum: 8
+          minimum: 1
+          type: integer
+          format: int32
+        message:
+          maxLength: 2048
+          type: string
+        arrivalContext:
+          maxLength: 1024
+          type: string
+        privacyConsent:
+          type: boolean
+        website:
+          maxLength: 255
+          type: string
+    PublicViewingSession:
+      required:
+      - end
+      - id
+      - registrationDeadline
+      - remainingPlaces
+      - start
+      - status
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        start:
+          type: string
+          format: date-time
+        end:
+          type: string
+          format: date-time
+        remainingPlaces:
+          type: integer
+          format: int32
+        registrationDeadline:
+          type: string
+          format: date-time
+        status:
+          $ref: "#/components/schemas/ViewingStatus"
+    SearchOperation:
+      type: string
+      enum:
+      - eq
+      - ne
+      - like
+      - gt
+      - gte
+      - lt
+      - lte
+      - in
+      - nin
+      x-enum-varnames:
+      - eq
+      - ne
+      - like
+      - gt
+      - gte
+      - lt
+      - lte
+      - in
+      - nin
+    SearchTerm:
+      required:
+      - field
+      - op
+      - value
+      type: object
+      properties:
+        field:
+          type: string
+        op:
+          $ref: "#/components/schemas/SearchOperation"
+        value:
+          type: object
+    SortDirection:
+      type: string
+      enum:
+      - asc
+      - desc
+      x-enum-varnames:
+      - asc
+      - desc
+    SortTerm:
+      required:
+      - direction
+      - field
+      type: object
+      properties:
+        field:
+          type: string
+        direction:
+          $ref: "#/components/schemas/SortDirection"
+    TenantRegistration:
+      required:
+      - partySize
+      - status
+      type: object
+      allOf:
+      - $ref: "#/components/schemas/BaseModel"
+      - type: object
+        properties:
+          id:
+            type: string
+            format: uuid
+            readOnly: true
+          name:
+            maxLength: 160
+            type: string
+            description: Retained only for pre-V0.0.9 anonymous history; new identity
+              comes from auth.
+          email:
+            maxLength: 255
+            type: string
+            description: Retained only for pre-V0.0.9 anonymous history; new identity
+              comes from auth.
+          phone:
+            maxLength: 64
+            type: string
+          partySize:
+            maximum: 8
+            minimum: 1
+            type: integer
+            format: int32
+          intendedMoveIn:
+            type: string
+            format: date
+          intendedStayMonths:
+            maximum: 60
+            minimum: 1
+            type: integer
+            format: int32
+          message:
+            maxLength: 2048
+            type: string
+          status:
+            $ref: "#/components/schemas/TenantRegistrationStatus"
+          privacyConsent:
+            type: boolean
+          cancelledAt:
+            type: string
+            format: date-time
+          cancellationReason:
+            maxLength: 512
+            type: string
+    TenantRegistrationStatus:
+      type: string
+      enum:
+      - CONFIRMED
+      - WAITLISTED
+      - CANCELLED_BY_TENANT
+      - CANCELLED_BY_LANDLORD
+      - ATTENDED
+      - NO_SHOW
+      - SUITABLE
+      - NOT_SUITABLE
+    UpdateViewingRegistrationRequest:
+      required:
+      - partySize
+      type: object
+      properties:
+        partySize:
+          maximum: 8
+          minimum: 1
+          type: integer
+          format: int32
+    Viewing:
+      required:
+      - capacity
+      - end
+      - registrationDeadline
+      - start
+      - status
+      type: object
+      allOf:
+      - $ref: "#/components/schemas/BaseModel"
+      - type: object
+        properties:
+          id:
+            type: string
+            format: uuid
+            readOnly: true
+          start:
+            type: string
+            format: date-time
+          end:
+            type: string
+            format: date-time
+          status:
+            $ref: "#/components/schemas/ViewingStatus"
+          capacity:
+            minimum: 1
+            type: integer
+            format: int32
+          registrationDeadline:
+            type: string
+            format: date-time
+          privateInstructions:
+            maxLength: 2048
+            type: string
+            description: Never exposed by public viewing endpoints.
+    ViewingRegistrationResponse:
+      required:
+      - cancellationReason
+      - cancelledAt
+      - createdAt
+      - id
+      - partySize
+      - status
+      - updatedAt
+      - viewingId
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        viewingId:
+          type: string
+          format: uuid
+        partySize:
+          type: integer
+          format: int32
+        status:
+          $ref: "#/components/schemas/TenantRegistrationStatus"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        cancelledAt:
+          type: string
+          format: date-time
+        cancellationReason:
+          type: string
+    ViewingStatus:
+      type: string
+      enum:
+      - DRAFT
+      - OPEN
+      - FULL
+      - CLOSED
+      - CANCELLED
+      - COMPLETED
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
