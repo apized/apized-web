@@ -122,9 +122,15 @@ join and keep only the second segment, so a deeper path may filter the wrong pro
 first property silently drops the predicate.
 
 `indexBase` and `defaultPageSize` must reflect what the templates actually emit, not a convention.
-These values have been reported inconsistently (page 0 with size 10 in one application, page 1 with
-size 50 in the templates), so the golden fixtures are authoritative and the emitter must state the
-real values. There is deliberately **no `valuePattern`**: the parser locates an operator anywhere in a
+Verified in source across both engines: generated list handlers bind an omitted `page` as **1** and an
+omitted `pageSize` as **50** (`micronaut-core/src/main/resources/templates/Controller.ft:69`,
+`spring-core/src/main/resources/templates/Controller.ft:66`), with no engine difference. The
+repositories then convert the external 1-based index to their framework's zero-based index
+(`Pageable.from(page - 1, …)`, `PageRequest.of(page - 1, …)`) and echo the **external** page number
+back in the response. So the wire format is 1-based end to end, and a client must never send 0.
+
+An earlier report of page 0 with size 10 came from an application that omits falsy parameters, so its
+zero was never transmitted and the server default applied. The golden fixtures remain the authority. There is deliberately **no `valuePattern`**: the parser locates an operator anywhere in a
 term and splits on commas, so no reliable general value grammar can be published.
 
 ### Field semantics
