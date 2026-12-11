@@ -50,6 +50,47 @@ So the outcome depends on what the truncated path lands on:
   is answered as `billing.companyName`. That is the dangerous case: a 200 with rows the caller did not
   ask for.
 
+### Why the truncation happens: three independent blockers
+
+The `while` loop looks like it supports depth, and the commit that introduced it says so —
+`eaac5c6` (2023-02-09, "Support metadata querying deeper than current model") changed
+`if (field.contains("."))` to `while (field.contains("."))`. The body was never updated, so the loop
+can never run twice:
+
+1. **`split` is recomputed from the original string.** `List.of(searchTerm.getField().split("\\."))`
+   re-splits the *whole* field on every pass instead of the remaining part, so `split.get(1)` is always
+   the same segment and `field` never contains a dot again.
+2. **`field = split.get(1)` discards the tail.** It keeps the second segment and throws away everything
+   after it, instead of consuming the first segment and keeping the rest.
+3. **`from = root.join(...)` always joins from the root.** Even if the loop iterated, each join would be
+   a sibling of the first rather than nested under it, so joins would never chain.
+
+Any one of these alone breaks depth; together they make the `while` decorative. The same three lines
+appear in `CriteriaHelper.java`, so both engines share the defect, and the loop is unchanged from
+`1.1.8` through `2.0.6` to `3.0.0` apart from `3.0.0` adding relationship-identifier validation
+(`451ec65`), which is what turns one of the failure shapes into a clean `400`.
+
+This also explains why one-hop nested search is real and tested: `a.b` reaches the loop once, where all
+three bugs are invisible.
+
+A corrected loop would consume the head and keep the tail, and join from the previous `from`:
+
+```java
+String remaining = searchTerm.getField();
+From from = root;
+BeanIntrospection<Object> target = introspection;
+while (remaining.contains(".")) {
+  int dot = remaining.indexOf('.');
+  String head = remaining.substring(0, dot);
+  remaining = remaining.substring(dot + 1);
+  Optional<BeanProperty<Object, Object>> property = target.getProperty(head);
+  if (property.isEmpty()) continue termLoop;   // skip stays intended
+  from = from.join(head, Join.Type.INNER);
+  target = BeanIntrospection.getIntrospection(property.get().getType());
+}
+String field = remaining;
+```
+
 ### Not a failure: an unknown first segment skips the predicate
 
 `if (property.isEmpty()) continue termLoop;` skips the term rather than erroring. **This is intended
