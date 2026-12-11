@@ -218,6 +218,42 @@ the problem, not just its behaviour.
 Line counts are `wc -l` over whole files and include imports, types and unused branches, so they
 overstate the reusable core.
 
+## 9. Descriptor consumption: the packages do not compose yet
+
+`@apized/codegen` emits a `ResourceDescriptor` per model carrying `path`, `operations`, `scopes` and
+`maxPageSize`, plus typed query helpers. Nothing in `@apized/client` or `@apized/react` accepts one.
+A caller therefore generates types and then still hand-writes the path and scope:
+
+```ts
+client.resource('organizations/[organization]/employees', { organization })
+```
+
+retyping exactly what the descriptor already knows. That is the drift the contract artifact exists to
+remove, reintroduced one line later in application code.
+
+Accepting a descriptor in `resource()` and `useApizedList()` would:
+
+- remove the path and scope duplication that lets generated types and real requests diverge;
+- let the client enforce `maxPageSize` from the contract instead of discovering the limit as a 400;
+- make `operations` actionable, so calling `create` on a model with no create route becomes a type
+  error rather than a runtime failure;
+- turn codegen from a standalone generator into the backbone the other two packages consume.
+
+This ranks above any new package because it makes work already shipped pay off. Until it exists,
+generated output is inert at runtime — the types are useful, the descriptors are not.
+
+**Target:** `@apized/client` and `@apized/react`, accepting either a path string or a descriptor.
+
+## 10. Sample size: four consumers
+
+The surveys cover `auth-web`, `lass-web`, `landlord-web`, `tenant-web` and `vivi-web`, plus two
+servers. That is a convenience sample, not the estate. Other web surfaces exist and have not been
+checked for Apized consumption, so every priority above is only as good as those five.
+
+Establish, for each candidate surface, whether it calls an Apized API at all before treating any
+capability as validated. A negative answer is a useful result: it prevents designing packages around
+apps that would never adopt them.
+
 ## Deliberately out of scope
 
 Rejected by the surveys, or rejected here as wrong to package:
