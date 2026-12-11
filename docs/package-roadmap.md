@@ -1,0 +1,144 @@
+# Package roadmap
+
+What the published packages should own next, based on read-only surveys of two independent
+Apized consumers (`auth-web` and `vivi-web`) and one Apized server (`vivi-server`, Java).
+
+The ordering rule is **convergent duplication**: a capability ranks higher when two unrelated
+codebases each wrote it by hand. Novelty is not evidence. A capability found in only one app is
+marked as such and needs a second data point before it earns a package.
+
+## Evidence base
+
+| Source | Type | What it contributed |
+| --- | --- | --- |
+| `auth-web` | React + Apized 2.0.6, migrated to the packages | Adapter code that survived migration, error/UX contract, auth-server flows |
+| `vivi-web` | React + Apized 1.1.8, not yet a package consumer | ~450 lines of hand-written wire layer, ~313 lines of mirrored models, checkout flows |
+| `vivi-server` | Java, Micronaut, Apized 1.1.8 | Proof that a Micronaut Apized server exposes OpenAPI |
+
+Both app surveys were static and read-only. No runtime or browser verification was performed, and
+**version parity is unproven**: the packages have only been exercised against 2.0.6, while
+`vivi-web`/`vivi-server` run 1.1.8.
+
+## 1. Error normalization (both apps, highest convergence)
+
+Both consumers independently hand-wrote the same translation because Apized and Micronaut do not
+agree on an error shape:
+
+- `auth-web`: adapters at `src/api/Api.ts:93-98,123-143,270-282`, plus near-duplicate wrappers in
+  `src/api/ApiKeys.ts:8-15` and `src/api/Passkeys.ts:93-100` (~55 lines), consumed by three forms.
+- `vivi-web`: `src/api/Api.ts:39-41,95-146,249-261` (~50 lines across five methods) handling
+  Micronaut `{message}` versus Apized `{errors:[{message}]}`.
+
+Two apps, two dialects, same bridge. Ship a typed error model: status, structured field errors,
+message extraction, and separate transport failures (network, empty body, malformed JSON) that can
+be distinguished without inspecting strings.
+
+Constraints learned from the surveys: do not treat every 401 as a logout, do not parse message
+substrings to detect authorization failures (both apps do this today and it is fragile), and leave
+i18n and snackbar policy to the app.
+
+**Target:** `@apized/client` (error model), optional thin mapping helpers in `@apized/react`.
+Do not create a form-errors package until a second app is confirmed to map server field paths.
+
+## 2. Mutation lifecycle and duplicate-submit guard (both apps)
+
+Neither app has a shared notion of an in-flight write:
+
+- `auth-web`: mutations run in effects and do not return promises; forms have no in-flight guard
+  (`UserForm.tsx:48-78,120-122`, `LoginModal.tsx:33-41,123-125`).
+- `vivi-web`: repeated loading/disabled boilerplate across at least four flows
+  (`StripeCheckout.tsx`, `BraintreeCheckout.tsx`, `pages/Main.tsx`, `SearchPage.tsx`).
+
+Ship an imperative mutation helper with pending/error/settled state, a single-flight guard, and
+guaranteed cleanup. Explicitly **do not** auto-retry writes, and do not present a disabled button as
+server-side idempotency.
+
+**Target:** `@apized/react`.
+
+## 3. Invalidation and race safety (both apps, different mechanisms)
+
+Both apps invented cross-view notification, and neither is a cache:
+
+- `auth-web`: dispatches a global user-refetch event on a message substring.
+- `vivi-web`: `lib/EventBus.ts:16-49` over `BroadcastChannel`, used by trip-changed and
+  favourites-modified listeners; no listener found in `auth-web` for its dispatch.
+
+Ship a documented invalidation contract over the existing TanStack Query cache, and make
+stale-response suppression explicit rather than incidental. Cross-tab delivery matters: `vivi-web`
+uses `BroadcastChannel`, so an in-memory-only mechanism must not silently replace it.
+
+**Target:** `@apized/react`.
+
+## 4. Generated contracts (both apps propose it; one server proves it is possible)
+
+Both apps hand-maintain server contracts, and both show drift risk:
+
+- `auth-web`: `Config.ts`, `models/Auth.ts`, `Base.ts`, `Search.ts` (~85 lines) mirror endpoints and
+  entities; `ApizedAuditEntry` is declared inconsistently (`by` in `Api.ts:18-27`, `author` in
+  `Base.ts:15-25`) — actual drift, in one app.
+- `vivi-web`: `models/Vivi.ts` (~313 lines, ~30 model types + ~20 enums) and 17 endpoint
+  declarations; overlapping but deliberately distinct types (`Favourite`, `ViviLocation`,
+  `SearchLocation`) that must not be conflated.
+
+Feasibility evidence: `vivi-server` uses the Micronaut OpenAPI processor and serves OpenAPI, with
+scoped models declaring read-only, validation and computed fields.
+
+Unresolved before promising full generation: whether the 2.x contract covers generated CRUD routes,
+relations and projections, read/write variants, scoped paths, custom actions and the search
+grammar. Generated field selection must not imply unselected sparse fields exist.
+
+**Target:** new `@apized/openapi-codegen`, generic OpenAPI core plus Apized extensions. Gate on a
+verified 2.x contract; a 1.1.8-only contract is not enough.
+
+## 5. Wire-compatibility matrix and test fakes (prerequisite, not a feature)
+
+Version parity between 1.1.8 and 2.0.6 is asserted nowhere. The specific wire assumptions to compare:
+field projection including nested paths, search operators and separators, escaping, `page=0`
+handling, default `pageSize`, `{content,total,totalPages}` shape, error payload/status/content-type,
+partial `PUT` semantics, nested route scoping, and cookie versus bearer credentials.
+
+`vivi-web` has no `src` test files, and `vivi-server`'s mocks are JVM-only and cannot be replaced by
+an npm package.
+
+**Target:** a documented compatibility matrix in this repo, and `@apized/testing` only once real
+duplicated JS fakes exist.
+
+## 6. Auth package (single data point — do not ship yet)
+
+`auth-web` proposes `@apized/auth` for the id-less `/tokens` session contract (load, login, logout,
+refetch, scoped expiring tokens), backed by ~28 lines of provider plus several call sites.
+
+`vivi-web` argues against it: no login, refresh or session manager; it persists an anonymous UUID as
+a bearer token, with a hardcoded fallback when `crypto.randomUUID` is unavailable.
+
+One app with a real auth-server contract is not enough to justify a package, and the `vivi-web`
+pattern must not be packaged as a secure token provider. Revisit when a second consumer of the same
+auth server appears.
+
+## 7. Async reference lookup (single data point)
+
+`auth-web` has two autocomplete widgets (`FormikField.tsx`, `AsyncBubbleField.tsx`, ~120 lines) with
+no debounce and no stale-result guard, plus an async `useMemo` hazard.
+
+`vivi-web`'s only comparable code is Google Places enrichment with its own debounce, which is a
+domain integration rather than an API lookup. Hold this until a second API-backed lookup appears.
+
+## Deliberately out of scope
+
+Rejected by the surveys, or rejected here as wrong to package:
+
+- 401-to-logout policy, authorization assumptions and privilege policy — app and server concerns.
+- Storage or reveal of one-time API-key secrets; WebAuthn ceremony code.
+- Payment intent/idempotency logic, Stripe/Braintree confirmation, fare and journey domain rules.
+- Sensitive third-party provider adapters (OUP, Pixies, Google) and SOAP booking.
+- UI frameworks: no requirement on MUI, Formik or a specific router.
+- A bespoke cache: integrate with TanStack Query rather than shipping a competing one.
+- Hardcoded fallback tokens or default credentials of any kind.
+
+## Known open items
+
+- Nested search remains unsupported on purpose: the 2.0.6 backend attempts a single relation hop,
+  silently truncates deeper paths, and can drop predicates. This needs a server fix, not client
+  validation loosening. Both apps keep legacy transport for it.
+- `vivi-server`'s `RecaptchaController.java` appears to contain a hardcoded credential. Raised with
+  the repository owner separately; it is not a package concern.
