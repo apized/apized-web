@@ -153,14 +153,14 @@ function isToMany(field: NormalizedField): boolean {
 }
 
 /** Maps a field type to the TypeScript type used in a response body. */
-function responseType(field: NormalizedField): string {
+function responseType(field: NormalizedField, models: ReadonlySet<string>): string {
   const relation = field.relation;
   if (field.type === 'relation' && relation) {
     // A federated target is described outside this contract; do not invent a schema for it.
     const target = relation.local ? `${relation.target}Response` : 'unknown';
     return isToMany(field) ? `Array<${target}>` : target;
   }
-  return scalarType(field);
+  return scalarType(field, models);
 }
 
 /** Maps a field type to the TypeScript type used in a create or update body. */
@@ -173,9 +173,14 @@ function payloadType(field: NormalizedField): string {
   return scalarType(field);
 }
 
-function scalarType(field: NormalizedField): string {
+function scalarType(field: NormalizedField, models: ReadonlySet<string> = new Set()): string {
   if (field.type === 'enum' && field.values?.length) return field.values.map(quote).join(' | ');
-  if (field.type === 'array') return `Array<${field.items ? SCALARS[field.items] : 'unknown'}>`;
+  if (field.type === 'array') {
+    // Only name another model when that model is actually generated: the document can point at a
+    // nested schema that has no route, and naming it would reference a type that does not exist.
+    if (field.itemsRef && models.has(field.itemsRef)) return `Array<${field.itemsRef}Response>`;
+    return `Array<${field.items ? SCALARS[field.items] : 'unknown'}>`;
+  }
   if (field.type === 'relation') return 'unknown';
   return SCALARS[field.type] ?? 'unknown';
 }
@@ -191,10 +196,10 @@ function property(name: string, type: string, optional: boolean): string {
  * identifier or carries `version: true`. Everything else stays optional: the artifact cannot express
  * nullability, and `requiredByDeclaredConstraint` describes creation rather than response presence.
  */
-function responseProperties(model: NormalizedModel): string[] {
+function responseProperties(model: NormalizedModel, models: ReadonlySet<string>): string[] {
   return model.fields
     .filter(field => field.readable)
-    .map(field => property(field.name, responseType(field), field.name !== 'id' && !field.version));
+    .map(field => property(field.name, responseType(field, models), field.name !== 'id' && !field.version));
 }
 
 /** Create bodies carry only writable fields, and only the declared ones are required. */
@@ -463,11 +468,12 @@ function emitSelect(lines: Lines, model: NormalizedModel, query: NormalizedQuery
   }
 }
 
-function emitModel(lines: Lines, model: NormalizedModel, contract: NormalizedContract, targets: ReadonlySet<string>): void {
+function emitModel(lines: Lines, model: NormalizedModel, contract: NormalizedContract, targets: ReadonlySet<string>, modelNames: ReadonlySet<string>): void {
   const query = contract.query;
   lines.push(`// ${model.name} (${commentSafe(model.path)})`, '');
 
-  const response = responseProperties(model);
+  // The generated model set, so an array can name another model only when one is emitted for it.
+  const response = responseProperties(model, modelNames);
   const hasVersionToken = model.fields.some(field => field.version);
   lines.push(
     `/**`,
@@ -748,7 +754,8 @@ export function generate(contract: NormalizedContract): string {
   emitErrorTypes(lines, contract);
   emitPagingGuards(lines, contract);
 
-  for (const model of contract.models) emitModel(lines, model, contract, targets);
+  const modelNames = new Set(contract.models.map(model => model.name));
+  for (const model of contract.models) emitModel(lines, model, contract, targets, modelNames);
 
   emitAggregates(lines, contract);
 

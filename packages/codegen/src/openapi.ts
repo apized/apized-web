@@ -239,6 +239,8 @@ interface ContractFieldType {
   format?: string;
   values?: string[];
   items?: string;
+  /** The model an array holds, when the document pointed at another component. */
+  itemsRef?: string;
 }
 
 /**
@@ -248,7 +250,7 @@ interface ContractFieldType {
  * object — however it is named — becomes `object`. A format that already decided the type (`uuid`,
  * `date-time`) is not repeated as `format`, because the type states it.
  */
-function mapType(root: JsonObject, schema: JsonObject, location: string): ContractFieldType {
+function mapType(root: JsonObject, schema: JsonObject, location: string, notes?: AdapterNote[]): ContractFieldType {
   const record = asObject(schema, location);
 
   // Picking one branch would be a guess about which shape the server sends.
@@ -258,14 +260,14 @@ function mapType(root: JsonObject, schema: JsonObject, location: string): Contra
     const resolved = resolveSchema(root, record, location).schema;
     if (resolved.enum !== undefined) return mapEnum(resolved, location);
     if (resolved.allOf !== undefined) return { type: 'object' };
-    if (resolved.type === 'array') return mapArray(root, resolved, location);
+    if (resolved.type === 'array') return mapArray(root, resolved, location, notes);
     if (resolved.type === 'object' || resolved.properties !== undefined) return { type: 'object' };
     if (typeof resolved.type === 'string') return mapPrimitive(resolved);
     return { type: 'unknown' };
   }
 
   if (record.enum !== undefined) return mapEnum(record, location);
-  if (record.type === 'array') return mapArray(root, record, location);
+  if (record.type === 'array') return mapArray(root, record, location, notes);
   if (record.type === 'object' || record.properties !== undefined || record.additionalProperties !== undefined) {
     return { type: 'object' };
   }
@@ -313,10 +315,17 @@ function mapEnum(record: JsonObject, location: string): ContractFieldType {
 }
 
 /** Maps an array schema. `items` is omitted when the document does not describe the item type. */
-function mapArray(root: JsonObject, record: JsonObject, location: string): ContractFieldType {
+function mapArray(root: JsonObject, record: JsonObject, location: string, notes?: AdapterNote[]): ContractFieldType {
   const items = record.items;
   if (items === undefined) return { type: 'array' };
-  const mapped = mapItemType(root, asObject(items, `${location}.items`), `${location}.items`);
+  const itemSchema = asObject(items, `${location}.items`);
+  // An array of another model keeps its target, so the generated type is `Array<RoleResponse>`
+  // instead of `Array<Record<string, unknown>>`.
+  if (typeof itemSchema.$ref === 'string') {
+    const target = modelName(itemSchema.$ref.slice(itemSchema.$ref.lastIndexOf('/') + 1), `${location}.items`, notes);
+    return { type: 'array', items: 'object', itemsRef: target };
+  }
+  const mapped = mapItemType(root, itemSchema, `${location}.items`);
   return mapped === undefined ? { type: 'array' } : { type: 'array', items: mapped };
 }
 
@@ -896,7 +905,7 @@ function buildFields(root: JsonObject, entity: EntitySchema, location: string, b
     if (!IDENTIFIER.test(name)) {
       fail(fieldLocation, 'the property name is not a TypeScript identifier, so the contract cannot express it');
     }
-    const mapped = mapType(root, schema, fieldLocation);
+    const mapped = mapType(root, schema, fieldLocation, notes);
     // `readOnly` is the only statement the document makes about write access, and it is read from the
     // property itself. A request body that omits a property is not a per-field statement the contract
     // can record, so it is not used here.
@@ -920,6 +929,7 @@ function buildFields(root: JsonObject, entity: EntitySchema, location: string, b
     if (mapped.format !== undefined) field.format = mapped.format;
     if (mapped.values !== undefined) field.values = mapped.values;
     if (mapped.items !== undefined) field.items = mapped.items;
+    if (mapped.itemsRef !== undefined) field.itemsRef = mapped.itemsRef;
     fields.push(field);
   }
   if (basis && notes) reportWritability(basis, observations, notes);

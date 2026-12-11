@@ -87,6 +87,12 @@ export interface NormalizedField {
   values?: string[];
   /** Present only for `array` fields that declare their item type. */
   items?: ArrayItemType;
+  /**
+   * Present when an array holds another model rather than scalars, for example a user's roles.
+   * Optional and additive: without it an array of objects degrades to `Record<string, unknown>[]`,
+   * which throws away the target the document declared.
+   */
+  itemsRef?: string;
   relation?: NormalizedRelation;
 }
 

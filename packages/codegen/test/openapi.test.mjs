@@ -386,6 +386,51 @@ test('a namespaced schema name yields a usable model name instead of failing', (
   assert.doesNotMatch(generated, /FinancialDtos/, 'the namespaced name never reaches the output');
 });
 
+test('an array of another model keeps its target instead of degrading to an object', () => {
+  const ref = name => `#/components/schemas/${name}`;
+  const json = schema => ({ content: { 'application/json': { schema } } });
+  const document = {
+    openapi: '3.0.1',
+    info: { title: 'Arrays', version: '0.0.1' },
+    paths: {
+      '/users': {
+        get: {
+          parameters: [
+            { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
+            { name: 'pageSize', in: 'query', schema: { type: 'integer', default: 50 } },
+          ],
+          responses: { 200: json({ $ref: ref('Page_User_') }) },
+        },
+      },
+      '/users/{id}': { get: { responses: { 200: json({ $ref: ref('User') }) } } },
+      '/roles': {
+        get: {
+          parameters: [
+            { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
+            { name: 'pageSize', in: 'query', schema: { type: 'integer', default: 50 } },
+          ],
+          responses: { 200: json({ $ref: ref('Page_Role_') }) },
+        },
+      },
+      '/roles/{id}': { get: { responses: { 200: json({ $ref: ref('Role') }) } } },
+    },
+    components: {
+      schemas: {
+        User: { type: 'object', properties: { id: { type: 'string', format: 'uuid', readOnly: true }, roles: { type: 'array', items: { $ref: ref('Role') } } } },
+        Role: { type: 'object', properties: { id: { type: 'string', format: 'uuid', readOnly: true }, name: { type: 'string' } } },
+        Page_User_: { type: 'object', properties: { content: { type: 'array', items: { $ref: ref('User') } }, page: { type: 'integer' }, pageSize: { type: 'integer' }, total: { type: 'integer' }, totalPages: { type: 'integer' } } },
+        Page_Role_: { type: 'object', properties: { content: { type: 'array', items: { $ref: ref('Role') } }, page: { type: 'integer' }, pageSize: { type: 'integer' }, total: { type: 'integer' }, totalPages: { type: 'integer' } } },
+      },
+    },
+  };
+
+  const generated = generateSourceFromOpenApi(document);
+  assert.match(generated, /roles\?: Array<RoleResponse>;/, 'an array of a generated model keeps its target');
+  // A nested schema with no route cannot be named, so it must fall back rather than reference a type
+  // that is never emitted — the live advert document does exactly this with PublicAdvert.media.
+  assert.doesNotMatch(generated, /ResponseResponse/);
+});
+
 test('capabilities are never claimed and no query helper is generated', () => {
   const adapted = contract();
   for (const candidate of adapted.models) {

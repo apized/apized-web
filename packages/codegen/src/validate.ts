@@ -370,6 +370,14 @@ function parseField(value: unknown, path: string, modelNames: ReadonlySet<string
     }
     field.items = items as ArrayItemType;
   }
+  if (Object.hasOwn(record, 'itemsRef') && record.itemsRef !== undefined) {
+    if (type !== 'array') fail('malformed', `${path}.itemsRef`, `"itemsRef" is only meaningful for array fields, but "${name}" is "${type}"`);
+    const reference = asString(record.itemsRef, `${path}.itemsRef`);
+    if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(reference)) {
+      fail('malformed', `${path}.itemsRef`, `"${reference}" is not a model name, so the array item type cannot be generated`);
+    }
+    field.itemsRef = reference;
+  }
 
   if (Object.hasOwn(record, 'relation') && record.relation !== undefined) {
     if (type !== 'relation') fail('malformed', `${path}.relation`, `"relation" is only meaningful for relation fields, but "${name}" is "${type}"`);
