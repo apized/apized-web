@@ -145,6 +145,45 @@ no debounce and no stale-result guard, plus an async `useMemo` hazard.
 `vivi-web`'s only comparable code is Google Places enrichment with its own debounce, which is a
 domain integration rather than an API lookup. Hold this until a second API-backed lookup appears.
 
+## 8. List page and search UI: already shipped headless, forked three times app-side
+
+This pattern is the clearest duplication in the estate, and the package already covers its headless
+half — but no application uses it.
+
+`@apized/react` exports `useApizedListState` (page, pageSize, search, sort, resetting the page on any
+control change) and `useApizedListController` (list state bound to a query key). That is roughly 30
+lines of controller plus a small state hook.
+
+Three applications each hand-rolled their own arrangement instead:
+
+| | auth-web | landlord-web | vivi-web |
+| --- | --- | --- | --- |
+| List page | `ApizedListPage.tsx` 232 | `ApizedListPage.tsx` 260 | per-page list components |
+| Table/paging UI | `ModelTable.tsx` 140 | `ModelTable.tsx` 248 | page-local |
+| Search UI | `SearchBar` 78, `Bubble` 94, `BubbleField` 55, `AsyncBubbleField` 121, `Types` 55 | `SearchBar` 81, `Bubble` 101, `BubbleField` 39, `AsyncBubbleField` 93, `Types` 53 | — |
+| Stack size | ~775 lines | ~875 lines | own `ApiHooks.ts` 126 plus per-page state |
+| Who issues the request | injected query hook | the page itself | own hook |
+| URL state | search in URL | search in URL, page/size/sort local | none |
+| Defaults | — | page 1, size 5, `createdAt` desc | — |
+| Stale-response guard | none | none | none |
+| Error display | present, ignored by the page | present, ignored — renders an empty table | absent in one panel |
+
+The identical file names, identical `search/` subdirectory layout and near-identical line counts make
+a shared ancestor almost certain; neither survey could read the other repository, so copy direction is
+unproven. What is provable is that **both forks carry the same defects**: no abort or stale-response
+guard, errors fetched but not rendered, and a filter change that does not reset the page — while the
+shipped `useApizedListState` does reset it.
+
+**Recommendation:** do not extract `ApizedListPage` into a package. The app-side half is a UI shell
+bound to MUI in one app and Radix/shadcn in another, plus router-specific URL handling; packaging it
+would force a UI framework on every consumer. Consolidate on the headless controller instead, add a
+documented migration note for the two forks, and provide URL-sync as an optional router adapter only
+if a second app needs the same behaviour. The defects above are the argument for adoption, not for
+another component.
+
+Line counts are `wc -l` over whole files and include imports, types and unused branches, so they
+overstate the reusable core.
+
 ## Deliberately out of scope
 
 Rejected by the surveys, or rejected here as wrong to package:
