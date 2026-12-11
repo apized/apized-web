@@ -156,30 +156,50 @@ lines of controller plus a small state hook.
 
 Three applications each hand-rolled their own arrangement instead:
 
-| | auth-web | landlord-web | vivi-web |
-| --- | --- | --- | --- |
-| List page | `ApizedListPage.tsx` 232 | `ApizedListPage.tsx` 260 | per-page list components |
-| Table/paging UI | `ModelTable.tsx` 140 | `ModelTable.tsx` 248 | page-local |
-| Search UI | `SearchBar` 78, `Bubble` 94, `BubbleField` 55, `AsyncBubbleField` 121, `Types` 55 | `SearchBar` 81, `Bubble` 101, `BubbleField` 39, `AsyncBubbleField` 93, `Types` 53 | — |
-| Stack size | ~775 lines | ~875 lines | own `ApiHooks.ts` 126 plus per-page state |
-| Who issues the request | injected query hook | the page itself | own hook |
-| URL state | search in URL | search in URL, page/size/sort local | none |
-| Defaults | — | page 1, size 5, `createdAt` desc | — |
-| Stale-response guard | none | none | none |
-| Error display | present, ignored by the page | present, ignored — renders an empty table | absent in one panel |
+| | auth-web | landlord-web | vivi-web | lass-web, tenant-web |
+| --- | --- | --- | --- | --- |
+| List page | `ApizedListPage.tsx` 232 | `ApizedListPage.tsx` 260 | per-page list components | none — inline |
+| Table/paging UI | `ModelTable.tsx` 140 | `ModelTable.tsx` 248 | page-local | inline |
+| Search UI | `SearchBar` 78, `Bubble` 94, `BubbleField` 55, `AsyncBubbleField` 121, `Types` 55 | `SearchBar` 81, `Bubble` 101, `BubbleField` 39, `AsyncBubbleField` 93, `Types` 53 | — | — |
+| Stack size | ~775 lines | ~875 lines | own `ApiHooks.ts` 126 | `App.tsx` alone is 2225 lines |
+| Who issues the request | injected query hook | the page itself | own hook | the page itself |
+| URL state | search in URL | search in URL, page/size/sort local | none | public app: `q` and `type` only |
+| Stale-response guard | none | none | none | partial — one view has `isMounted`, one does not |
+| Error display | present, ignored by the page | present, ignored — renders an empty table | absent in one panel | present, with retry |
 
-The identical file names, identical `search/` subdirectory layout and near-identical line counts make
-a shared ancestor almost certain; neither survey could read the other repository, so copy direction is
-unproven. What is provable is that **both forks carry the same defects**: no abort or stale-response
-guard, errors fetched but not rendered, and a filter change that does not reset the page — while the
-shipped `useApizedListState` does reset it.
+Provenance is now reasonably clear. `landlord-web/tsconfig.app.json` maps the alias
+`"apized/*": ["./src/lib/*"]`, and pages import `apized/components/ApizedListPage.tsx` and
+`apized/components/search/Types.ts`. That file tree **is** a vendored copy of an apized-named library,
+with matching decomposition (`ApizedListPage` → `SearchBar` → `Bubble` → `BubbleField` /
+`AsyncBubbleField`, sharing `SearchEntry` / `SearchTerm`). Copy direction still cannot be proven from
+source available to the surveys, but "shared ancestor" is no longer a guess.
+
+Two things make this worse rather than better:
+
+- **The same app contains a second copy.** `landlord-web/src/lead/EnquiriesPage.tsx` (440 lines)
+  reimplements query definition, filter terms, paging and load/error/empty states without reusing
+  `ApizedListPage` or `ModelTable`.
+- **The generic component is the worst-behaved one.** It ignores the `error` it fetches, has no
+  stale-response guard, and does not reset the page when filters change. The bespoke lists around it
+  — `EnquiriesPage`, `OperationsPage`, tenant `Payments` — all show errors with retry. Sharing went in
+  the wrong direction: the abstraction is less correct than the code it replaced.
+
+`lass-web` and `tenant-web` share no naming or structure with the vendored family; their list logic
+is hand-rolled inline with different vocabulary (`LoadState`, `StateNotice`).
 
 **Recommendation:** do not extract `ApizedListPage` into a package. The app-side half is a UI shell
 bound to MUI in one app and Radix/shadcn in another, plus router-specific URL handling; packaging it
-would force a UI framework on every consumer. Consolidate on the headless controller instead, add a
-documented migration note for the two forks, and provide URL-sync as an optional router adapter only
-if a second app needs the same behaviour. The defects above are the argument for adoption, not for
-another component.
+would force a UI framework on every consumer.
+
+What is worth packaging is the framework-agnostic part that all four variants get wrong or rebuild:
+the search-term contract (`SearchEntry` / `SearchTerm` and bubble-to-query mapping), list state with
+page reset, stale-result suppression, and an explicit error-surfacing contract. Most of that already
+exists as `useApizedListState` / `useApizedListController`; migration notes for the two forks matter
+more than new code. URL sync stays optional and router-specific.
+
+Treat `EnquiriesPage` as evidence in its own right: an app reimplemented this pattern rather than
+adopt the shared component sitting next to it, which suggests the shared component's ergonomics are
+the problem, not just its behaviour.
 
 Line counts are `wc -l` over whole files and include imports, types and unused branches, so they
 overstate the reusable core.
