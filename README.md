@@ -10,7 +10,7 @@ The equivalent manual path, used when the CLI cannot authenticate, is to update 
 
 Public npm packages can be installed with `npm install @apized/client @apized/react` (install React and TanStack Query separately as peers). The publishing workflow requires an npm trusted publisher for each package, configured for GitHub organization `apized`, repository `apized-web`, and workflow `publish.yml` with direct publishing allowed. The workflow must exist on GitHub before configuring that trust.
 
-This workspace contains the experimental `@apized/client`, `@apized/react` and `@apized/codegen` packages. Authentication and UI components are not implemented; `@apized/codegen` generates types from a contract artifact that the Apized server does not emit yet, so it currently runs against fixtures.
+This workspace contains the experimental `@apized/client`, `@apized/react` and `@apized/codegen` packages. Authentication and UI components are not implemented; `@apized/codegen` generates types from the OpenAPI document a running Apized application already serves, or from a contract artifact that an Apized processor does not emit yet, so it also runs against fixtures.
 
 ## Development
 
@@ -78,6 +78,41 @@ await client.endpoint('organizations/[organization]/rebuild', { organization: or
 
 Methods are `GET`, `POST`, `PUT`, `PATCH`, and `DELETE`. Query values are explicitly supplied strings, numbers, booleans, or arrays of these; arrays become repeated parameters. Request options also accept headers and an abort signal. Bodies are JSON-serialized. Responses default to JSON and the generic type is caller-supplied, not runtime validated. Use `response: 'none'` when no response body is needed; it returns `void`, including on a successful empty response. Dynamic `EndpointOptions` may return the declared type or `void`. Client credentials, rotating headers and error behavior are shared with CRUD. Custom endpoint behavior is tested with mock transport, not a live server.
 
+A generated descriptor can be passed instead of a path, which removes the duplicated route and scope names and enforces what the contract declares:
+
+```ts
+import { employeeResource } from './generated';
+
+const employees = client.resource(employeeResource, { organization: organizationId });
+await employees.list({ page: 1 });
+```
+
+The scope keys must match the descriptor's declared scopes exactly, so a missing or misspelt scope is a type error and the runtime rejects extra keys. Only the operations the descriptor declares are callable: a contract with no create route makes `employees.create(...)` a compile error rather than a request that 404s. When the descriptor declares `maxPageSize`, exceeding it rejects before any request. A malformed descriptor is rejected up front. Passing a plain string path keeps the previous behaviour, including access to every operation and no page-limit check. `useApizedList` and `useApizedGet` accept a descriptor too and include its path and scope values in the query key, so changing a scope refetches. Mutations still take a path string.
+
 When using field selection, provide an explicit result type to `list<Result>()` or `get<Result>()` reflecting the fields actually requested. Updates send only the provided body; include the version where appropriate. HTTP errors throw `ApiError` with HTTP status and parsed JSON or text body. Successful reads and writes expecting a body throw `ResponseError` on empty or malformed JSON; DELETE accepts an empty body. Network and abort errors propagate unchanged. The caller owns authentication, CSRF/CORS policy and authorization UX; server authorization remains authoritative.
 
 Search values must be nonempty and cannot contain commas or operator characters (`!`, `=`, `~`, `<`, `>`). The inspected server parser identifies operators anywhere in the term and splits on them, so URL encoding alone does not make these values safe. Single-value `<>` (in) and `<!>` (not in) are supported by the client and tested against Micronaut 2.0.6. In that server test, a comma-separated two-value form only applied the first value, so the client rejects comma-containing values; other engines and versions require independent verification. By default the client rejects nested search and sort field paths, because both inspected engines resolve only one relationship hop and can silently drop deeper predicates — failing loudly is the only safe default when the failure mode is a wider result set rather than an error. Allow them per grammar with `nestedPaths: { search: true }` or `{ sort: true }` on the client, or override a single call through `ListOptions.nestedPaths`, and only against a server verified to implement that grammar; a contract artifact declaring `nested: "supported"` is the intended source of that decision. Path validation still applies. Field selection can still drill into relationships regardless. Field selection can still drill into relationships. The client cannot verify whether a root field exists or is a JSON/metadata field; configure application-owned allowlists where appropriate, and never rely on search as an authorization boundary. Do not send untrusted values to metadata/JSON search: the inspected 2.0.6 Micronaut PostgreSQL implementation potentially interpolates them into SQL, including for a root JSON field. Server-side fixes and adversarial tests are necessary.
+
+## Codegen
+
+`@apized/codegen` generates reviewable TypeScript from a machine-readable description of an Apized application's API. It accepts two inputs and produces byte-identical output for the same input:
+
+```sh
+# The OpenAPI document a running application already serves.
+node packages/codegen/dist/cli.js --openapi advert.openapi.json --out src/advert.ts
+
+# A contract artifact that already has the normalised shape.
+node packages/codegen/dist/cli.js --contract contract.json --out src/advert.ts
+```
+
+An OpenAPI document is adapted into a contract artifact and then put through exactly the same validation and generator, so the adapter cannot weaken a guarantee the generator relies on. Routes the contract cannot describe are reported on stderr with a reason — custom endpoints, non-CRUD verbs, and text/XML routes — rather than invented as models.
+
+The package declares no runtime dependencies, so it reads JSON. A YAML spec, such as the snapshot a Micronaut swagger-ui bootstrap points at, converts once without adding a dependency:
+
+```sh
+bun -e 'console.log(JSON.stringify(Bun.YAML.parse(await Bun.file("spec.yml").text()), null, 2))' > spec.json
+```
+
+`Bun.YAML` is used opportunistically when the CLI runs under Bun and is never required; under Node a YAML input fails with that one-liner in the message. `parseOpenApiText` also accepts a YAML parser from the caller.
+
+What OpenAPI cannot state is not invented. Per-field search, sort and selection capability stays `false`, nested search and sort stay `"unsupported"`, no `fields` selection grammar is emitted, no scope is named, no per-model page cap is set, `BaseModel.version` is not treated as an optimistic-locking token, and `errors.shape` stays `"unspecified"`. A required path parameter in the middle of a served route — `adverts/{advertId}/viewings` — becomes a declared scope parameter, because a value the caller substitutes is the only thing a scope can express here; a trailing parameter is the resource id and never appears in the path. The grammar's `maxPageSize` is the bound implied by the page-size parameter's declared integer format when the document states no cap. `packages/codegen/test/fixtures/openapi/` documents these readings against the checked-in live snapshot.

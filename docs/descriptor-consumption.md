@@ -1,7 +1,25 @@
 # Design: consuming generated resource descriptors
 
-Status: **proposal, not implemented.** Depends on `@apized/codegen` output; see
-`docs/apized-contract.md` and section 9 of `docs/package-roadmap.md`.
+Status: **implemented** in `@apized/client` and `@apized/react`. See `docs/apized-contract.md` and
+section 9 of `docs/package-roadmap.md` for why this matters.
+
+Implementation notes that differ from the proposal, or that the proposal left open:
+
+- The client overloads lead with the model type parameter (`resource<T = unknown, D extends
+  ResourceDescriptor>`) so `client.resource<Employee>(descriptor, scope)` still types the results.
+  The cost is that an explicit type argument widens `D`, losing the operation and scope restrictions
+  at that call site. Inference — which is the normal call — keeps them exact. Prefer
+  `resource(descriptor).list<Employee>()` when both matter.
+- `maxPageSize` violations reject the returned promise rather than throwing synchronously, matching
+  every other query-validation error in this client (bad page, search value, sort field). The check
+  still runs before any transport call, so nothing is sent.
+- The request verb comes from the descriptor's `method`, validated against the allowed set. The
+  canonical kind-to-verb pairing is enforced by contract validation, not by the client.
+- `useApizedCreate`, `useApizedUpdate` and `useApizedRemove` still take a path string or
+  `{ path, scope }`. Descriptor support for mutations is deliberately not implemented yet; the
+  client-side surface already restricts which of those operations are callable.
+- A runtime guard checks descriptor shape and requires the scope object's own keys to match the
+  declared tuple exactly, because excess-property checking only protects fresh object literals.
 
 ## Problem
 

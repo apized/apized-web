@@ -29,6 +29,62 @@ export interface ClientOptions {
   nestedPaths?: NestedPaths;
 }
 
+/** The route kinds an Apized controller can serve. A descriptor lists the ones this resource has. */
+export type ResourceOperationKind = 'list' | 'get' | 'create' | 'update' | 'remove';
+/**
+ * A route the generator emits: the operation kind and the verb it is served with.
+ * `overridden` means an extension replaced the implementation; it is not a distinct route.
+ */
+export interface ResourceRoute {
+  readonly kind: ResourceOperationKind;
+  readonly method: string;
+  readonly overridden?: boolean;
+}
+/**
+ * A generated resource descriptor: route shape only. It carries no credentials, no host and no
+ * policy, so it is safe to import, log and pass across module boundaries. `@apized/codegen` emits
+ * these as `as const satisfies ResourceDescriptor`, which keeps the `scopes` and `operations` tuples
+ * literal so the types below can restrict the client surface exactly.
+ */
+export interface ResourceDescriptor {
+  readonly name: string;
+  readonly path: string;
+  readonly operations: readonly ResourceRoute[];
+  readonly scopes: readonly string[];
+  /** The page size the server accepts for this resource, when the contract states one. */
+  readonly maxPageSize?: number;
+}
+/** The scope values a descriptor requires, keyed by its own `scopes` tuple. */
+export type ResourceScopes<D extends ResourceDescriptor> = { -readonly [K in D['scopes'][number]]: string };
+/** The operation kinds a descriptor declares. `never` when it declares none. */
+export type DescriptorOperationKind<D extends ResourceDescriptor> = D['operations'][number]['kind'];
+/** Every operation a resource can serve. A descriptor exposes only the subset it declares. */
+export interface ResourceOperations<T> {
+  list: <R = T>(options?: ListOptions) => Promise<Page<R>>;
+  get: <R = T>(id: string, options?: RequestOptions) => Promise<R>;
+  create: <R = T>(body: unknown, options?: RequestOptions) => Promise<R>;
+  update: <R = T>(id: string, body: Partial<T>, options?: RequestOptions) => Promise<R>;
+  remove: (id: string, options?: RequestOptions) => Promise<void>;
+}
+/**
+ * The callable surface of a descriptor-typed resource: only the declared operations, plus the
+ * descriptor that produced them. A descriptor with no operations yields a surface with no methods,
+ * so calling one is a compile error rather than a runtime 404.
+ */
+export type ResourceSurface<D extends ResourceDescriptor, T = unknown> =
+  Pick<ResourceOperations<T>, Extract<DescriptorOperationKind<D>, ResourceOperationKind>> & { readonly descriptor: D };
+/**
+ * The scope argument a descriptor requires: none when it declares no scopes, otherwise exactly the
+ * values its `scopes` tuple names, as an object literal.
+ */
+export type ResourceScopeArgument<D extends ResourceDescriptor> = D['scopes'] extends readonly []
+  ? []
+  : string[] extends D['scopes']
+    // A widened `readonly string[]` cannot name its keys, so the runtime guard has the last word and
+    // the argument stays optional. A generated tuple keeps it required and exact.
+    ? [] | [scope: ResourceScopes<D>]
+    : [scope: ResourceScopes<D>];
+
 export class ApiError extends Error {
   constructor(public readonly status: number, public readonly body: unknown, public readonly response: Response, options?: ErrorOptions) {
     super(`Apized request failed (${status})`, options);
@@ -96,6 +152,90 @@ function resolveBase(value: string): URL {
   const resolved = new URL(value, origin);
   if (resolved.origin !== new URL(origin).origin) throw new TypeError('baseUrl must not be protocol-relative');
   return resolved;
+}
+
+const operationKinds: readonly string[] = ['list', 'get', 'create', 'update', 'remove'];
+const requestMethods: readonly string[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
+/**
+ * The page size a request asks for when the caller omits `pageSize`.
+ *
+ * This mirrors the server's generated binding: the controller templates bind an omitted `pageSize`
+ * to 50 on both engines and echo that size back, so 50 is what an omission really requests. It is
+ * never sent implicitly — it only decides whether an omitted value already exceeds a descriptor's
+ * declared `maxPageSize`, which is the one case where a caller must state a smaller size instead of
+ * inheriting a default the server would refuse.
+ *
+ * The number lives here once. Do not inline it at other call sites: the React list state seeds its
+ * own default from the same generated binding, in its own single constant.
+ */
+export const DEFAULT_PAGE_SIZE = 50;
+
+/** Rejects a malformed descriptor before any request, so a bad one fails here rather than as a 404. */
+function assertDescriptor(descriptor: ResourceDescriptor): void {
+  if (!descriptor || typeof descriptor !== 'object') throw new TypeError('A resource descriptor must be an object');
+  const { name } = descriptor;
+  if (typeof name !== 'string' || !name) throw new TypeError('A resource descriptor requires a nonempty name');
+  if (typeof descriptor.path !== 'string' || !descriptor.path) throw new TypeError(`The ${name} resource descriptor requires a nonempty path`);
+  if (!Array.isArray(descriptor.operations)) throw new TypeError(`The ${name} resource descriptor requires an operations array`);
+  if (!Array.isArray(descriptor.scopes)) throw new TypeError(`The ${name} resource descriptor requires a scopes array`);
+  const seen = new Set<string>();
+  for (const route of descriptor.operations) {
+    if (!route || typeof route !== 'object') throw new TypeError(`The ${name} resource descriptor has a malformed operation route`);
+    if (!operationKinds.includes(route.kind)) throw new TypeError(`Unsupported operation kind for ${name}: ${String(route.kind)}`);
+    if (seen.has(route.kind)) throw new TypeError(`The ${name} resource descriptor declares ${route.kind} more than once`);
+    if (typeof route.method !== 'string' || !requestMethods.includes(route.method)) throw new TypeError(`Unsupported method for ${name}.${route.kind}: ${String(route.method)}`);
+    if (route.overridden !== undefined && typeof route.overridden !== 'boolean') throw new TypeError(`The ${name}.${route.kind} route has a non-boolean overridden flag`);
+    seen.add(route.kind);
+  }
+  for (const scope of descriptor.scopes) {
+    if (typeof scope !== 'string' || !scope) throw new TypeError(`The ${name} resource descriptor has an invalid scope name: ${String(scope)}`);
+  }
+  if (descriptor.maxPageSize !== undefined && (!Number.isSafeInteger(descriptor.maxPageSize) || descriptor.maxPageSize < 1)) {
+    throw new RangeError(`The ${name} resource descriptor declares an invalid maxPageSize: ${String(descriptor.maxPageSize)}`);
+  }
+}
+
+/**
+ * Requires exactly the scope values the descriptor declares. The types already enforce this for a
+ * literal generated descriptor; this guard catches JavaScript callers and widened values, where an
+ * extra key would otherwise be silently ignored and a missing one deferred to the server.
+ */
+function descriptorScope(descriptor: ResourceDescriptor, scope: Record<string, string> | undefined): Record<string, string> {
+  const { name, scopes } = descriptor;
+  const supplied = scope === undefined ? [] : Object.keys(scope);
+  if (scopes.length === 0) {
+    if (scope !== undefined) throw new TypeError(`The ${name} resource declares no scopes, so it takes no scope argument${supplied.length ? `; received: ${supplied.join(', ')}` : ''}`);
+    return {};
+  }
+  if (scope === undefined) throw new TypeError(`Missing scope parameters for ${name}: ${scopes.join(', ')}`);
+  const missing = scopes.filter(declared => !Object.hasOwn(scope, declared));
+  if (missing.length) throw new TypeError(`Missing scope parameters for ${name}: ${missing.join(', ')}`);
+  const declared: readonly string[] = scopes;
+  const extra = supplied.filter(key => !declared.includes(key));
+  if (extra.length) throw new TypeError(`Unexpected scope parameters for ${name}: ${extra.join(', ')}`);
+  for (const key of scopes) {
+    const value = scope[key];
+    if (typeof value !== 'string' || !value || value === '.' || value === '..') throw new TypeError(`Invalid scope parameter: ${key}`);
+  }
+  return scope;
+}
+
+/**
+ * Enforces a descriptor's `maxPageSize` before the request. It throws rather than clamping, because
+ * silently sending a different page size than the caller asked for hides the mismatch. An omitted
+ * `pageSize` is compared at the size the request would actually ask for, so a limit below the default
+ * is reported here instead of by the server.
+ */
+function checkPageLimit(descriptor: ResourceDescriptor, options: ListOptions | undefined): void {
+  const limit = descriptor.maxPageSize;
+  if (limit === undefined) return;
+  const omitted = options?.pageSize === undefined;
+  const pageSize = options?.pageSize ?? DEFAULT_PAGE_SIZE;
+  // An invalid page size is reported by the query builder, which owns its own message.
+  if (!Number.isSafeInteger(pageSize) || pageSize < 1) return;
+  if (pageSize > limit) {
+    throw new RangeError(`pageSize ${pageSize} exceeds the maximum of ${limit} that the ${descriptor.name} resource allows${omitted ? `; pageSize was omitted, so the default of ${DEFAULT_PAGE_SIZE} would be requested` : ''}`);
+  }
 }
 
 export function createClient(config: ClientOptions) {
@@ -172,8 +312,34 @@ export function createClient(config: ClientOptions) {
       },
     };
   }
-  function resource<T>(path: string, scope?: Record<string, string>) {
-    return target<T>(path, scope).resource;
+  function resource<T = unknown>(path: string, scope?: Record<string, string>): ResourceOperations<T>;
+  // `T` leads both overloads so an explicit `client.resource<Employee>(…)` binds the model type the
+  // same way for a path and for a descriptor. Naming `T` explicitly widens `D` to its constraint,
+  // which is the one case where the operation and scope restrictions cannot be applied.
+  function resource<T = unknown, D extends ResourceDescriptor = ResourceDescriptor>(descriptor: D, ...scope: ResourceScopeArgument<D>): ResourceSurface<D, T>;
+  function resource(pathOrDescriptor: string | ResourceDescriptor, scope?: Record<string, string>): unknown {
+    // A string path carries no capability information, so it keeps every operation and no page
+    // limit: exactly the behaviour it had before descriptors existed.
+    if (typeof pathOrDescriptor === 'string') return target(pathOrDescriptor, scope).resource;
+    assertDescriptor(pathOrDescriptor);
+    const { request } = target(pathOrDescriptor.path, descriptorScope(pathOrDescriptor, scope));
+    const operations: Partial<ResourceOperations<unknown>> = {};
+    for (const route of pathOrDescriptor.operations) {
+      switch (route.kind) {
+        case 'list': operations.list = async <R = unknown>(options?: ListOptions) => {
+          // Async so the limit is reported the same way as every other query validation error: a
+          // rejection before the request, never a silent clamp and never a server round trip.
+          checkPageLimit(pathOrDescriptor, options);
+          return request<Page<R>>(route.method, undefined, undefined, options, true);
+        }; break;
+        case 'get': operations.get = <R = unknown>(id: string, options?: RequestOptions) => request<R>(route.method, id, undefined, options); break;
+        case 'create': operations.create = <R = unknown>(body: unknown, options?: RequestOptions) => request<R>(route.method, undefined, body, options); break;
+        case 'update': operations.update = <R = unknown>(id: string, body: Partial<unknown>, options?: RequestOptions) => request<R>(route.method, id, body, options); break;
+        case 'remove': operations.remove = (id: string, options?: RequestOptions) => request<void>(route.method, id, undefined, options, false, false); break;
+      }
+    }
+    // The surface is built from the declared routes alone, so an undeclared operation is absent.
+    return { descriptor: pathOrDescriptor, ...operations };
   }
   function endpoint(path: string, scope?: Record<string, string>) {
     const { request } = target<unknown>(path, scope);
