@@ -1,6 +1,6 @@
 {
   "name": "@apized/codegen",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Generates typed TypeScript clients from an Apized contract artifact",
   "repository": {
     "type": "git",
