@@ -619,19 +619,14 @@ test('the CLI generates from an OpenAPI document and reports what it left out', 
 test('the CLI refuses both inputs at once, and reports a YAML snapshot it cannot parse', () => {
   const both = runCli(['--contract', join(packageRoot, 'test/fixtures/minimal.contract.json'), '--openapi', join(fixtures, 'advert.openapi.json'), '--stdout']);
   assert.equal(both.status, 2);
-  assert.match(both.stderr, /either --contract or --openapi/);
+  assert.match(both.stderr, /exactly one of --contract, --openapi or --url/);
 
-  // Node has no YAML parser; the documented answer is the one-time JSON conversion, so the failure has
-  // to say so rather than producing a confusing parse error.
+  // YAML is the format a Micronaut application actually serves, so the CLI carries a parser rather
+  // than making every caller convert it first. Reading the snapshot directly must match the JSON
+  // conversion exactly.
   const yaml = runCli(['--openapi', join(fixtures, 'advert.openapi.yml'), '--stdout']);
-  if (globalThis.Bun?.YAML === undefined) {
-    assert.equal(yaml.status, 1);
-    assert.match(yaml.stderr, /no YAML parser is available/);
-    assert.match(yaml.stderr, /bun -e/);
-  } else {
-    assert.equal(yaml.status, 0, yaml.stderr);
-    assert.equal(yaml.stdout, golden());
-  }
+  assert.equal(yaml.status, 0, yaml.stderr);
+  assert.equal(yaml.stdout, golden());
 });
 
 test('the generated OpenAPI output compiles as strict TypeScript', () => {

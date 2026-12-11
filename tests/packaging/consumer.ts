@@ -9,7 +9,13 @@ const endpoint = client.endpoint('organizations/[organization]/actions', { organ
 const items: Promise<Item[]> = endpoint.request<Item[]>('GET', { query: { active: true } });
 const empty: Promise<void> = endpoint.request('POST', { response: 'none' });
 const dynamicOptions: EndpointOptions = { response: Math.random() > 0.5 ? 'json' : 'none' };
-const dynamic: Promise<Item[] | void> = endpoint.request<Item[]>('GET', dynamicOptions);
+// Options whose mode is only known at runtime must widen: the caller cannot know whether a body,
+// no body, text or binary comes back.
+const dynamic: Promise<Item[] | void | string | Blob | ArrayBuffer> = endpoint.request<Item[]>('GET', dynamicOptions);
+const asText: Promise<string> = endpoint.request('GET', { response: 'text' });
+const asBlob: Promise<Blob> = endpoint.request('GET', { response: 'blob' });
+const asBuffer: Promise<ArrayBuffer> = endpoint.request('GET', { response: 'arrayBuffer' });
+void asText; void asBlob; void asBuffer;
 void items; void empty; void dynamic;
 // @ts-expect-error a no-content response is not an array
 const invalid: Promise<Item[]> = endpoint.request<Item[]>('GET', dynamicOptions);

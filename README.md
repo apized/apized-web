@@ -2,15 +2,31 @@
 
 CI runs the workspace tests and packed-consumer, React 19, CRA and Vite compatibility checks on pull requests and pushes to `main`. The release workflow runs the same checks against the release tag and only publishes after they pass. Live-server tests are opt-in and are not part of CI.
 
+## Testing helpers
+
+`@apized/testing` carries the seam three applications each wrote by hand:
+
+```ts
+import { fakeTransport, jsonReply, fakePage, apizedErrorReply, withLocationOrigin } from '@apized/testing';
+
+const transport = fakeTransport([jsonReply(fakePage([{ id: '1' }]))]);
+const client = createClient({ baseUrl: 'https://example.test/api/', fetch: transport.fetch });
+await client.resource('items').list({ page: 2 });
+
+transport.lastPath;   // '/api/items?page=2' — path and query only, never the host
+```
+
+It records path, verb, parsed body and headers; consumes queued replies in order and reuses the last; offers `apizedErrorReply`, `micronautErrorReply` and `noContentReply`; and `withLocationOrigin` supplies a `location.origin` for tests that use a relative `baseUrl`, restoring it afterwards. `isMutation(init)` exists because the client always sets `method`, including `GET`, so treating a present method as a write is wrong.
+
 ## Publishing
 
 Every non-private package under `packages/` is released together at the root version using the same `release@6.3.1` CLI and `patch`, `minor`, and `major` commands as auth-web: `bun run patch`, `bun run minor`, or `bun run major`. A workspace wrapper first synchronizes every package version, internal `@apized/*` dependencies, and `bun.lock`; the CLI then bumps the root version, commits all changes, creates an unprefixed version tag, pushes, and publishes a GitHub Release. Run only from a clean, synchronized checkout with GitHub release authentication configured. The tag triggers the npm publishing workflow, which publishes through npm trusted publishing and skips a package whose version already exists, so a partially published release can be retried. Verify both the GitHub Release and package workflow independently; the interactive CLI cannot complete in a non-interactive shell. Package versions are immutable; resolve partial package publication manually. This release path supports stable versions only.
 
 The equivalent manual path, used when the CLI cannot authenticate, is to update the version in `package.json`, `packages/client/package.json`, `packages/react/package.json`, the React peer and dev dependency on `@apized/client`, and `bun.lock` (`bun install --lockfile-only`), then commit, create the unprefixed version tag and push it. The GitHub Release page is not created by this path.
 
-Public npm packages can be installed with `npm install @apized/client @apized/react` (install React and TanStack Query separately as peers). The publishing workflow requires an npm trusted publisher for each package, configured for GitHub organization `apized`, repository `apized-web`, and workflow `publish.yml` with direct publishing allowed. The workflow must exist on GitHub before configuring that trust.
+Public npm packages can be installed with `npm install @apized/client @apized/react` (plus `@apized/codegen` for generation and `@apized/testing` for tests) (install React and TanStack Query separately as peers). The publishing workflow requires an npm trusted publisher for each package, configured for GitHub organization `apized`, repository `apized-web`, and workflow `publish.yml` with direct publishing allowed. The workflow must exist on GitHub before configuring that trust.
 
-This workspace contains the experimental `@apized/client`, `@apized/react` and `@apized/codegen` packages. Authentication and UI components are not implemented; `@apized/codegen` generates types from the OpenAPI document a running Apized application already serves, or from a contract artifact that an Apized processor does not emit yet, so it also runs against fixtures.
+This workspace contains the experimental `@apized/client`, `@apized/react`, `@apized/codegen` and `@apized/testing` packages. Authentication and UI components are not implemented; `@apized/codegen` generates types from the OpenAPI document a running Apized application already serves, or from a contract artifact that an Apized processor does not emit yet, so it also runs against fixtures.
 
 ## Development
 

@@ -2,8 +2,9 @@ export { useApizedListController } from './list-controller.js';
 export type { ApizedListController, ApizedListControllerOptions } from './list-controller.js';
 
 import { createContext, createElement, useContext, useState, type ReactNode } from 'react';
-import { useMutation, useQuery, type QueryKey, type UseQueryResult } from '@tanstack/react-query';
-import type { createClient, ListOptions, Page, RequestOptions, ResourceDescriptor, ResourceOperationKind, SearchTerm, SortTerm, ResourceScopes } from '@apized/client';
+import { useMutation, useQuery, type QueryKey, type UseMutationResult, type UseQueryResult } from '@tanstack/react-query';
+import { DEFAULT_PAGE_SIZE } from '@apized/client';
+import type { createClient, ListOptions, RequestOptions, Page, ResourceDescriptor, ResourceOperationKind, SearchTerm, SortTerm, ResourceScopes } from '@apized/client';
 
 export type ApizedClient = ReturnType<typeof createClient>;
 const ClientContext = createContext<ApizedClient | null>(null);
@@ -21,11 +22,10 @@ export function useApizedClient(): ApizedClient {
 /**
  * The page size the list controls start with when a caller gives none.
  *
- * This is the same generated binding `@apized/client` folds into `DEFAULT_PAGE_SIZE`: both server
- * engines bind an omitted `pageSize` to 50. The number is stated once per package; a test asserts the
- * two agree so the seeded control state and the client's page-limit check cannot drift apart.
+ * Re-exported from `@apized/client`, which states the number once: both server engines bind an omitted
+ * `pageSize` to 50, and a second copy here would be a second thing to keep in step.
  */
-export const DEFAULT_PAGE_SIZE = 50;
+export { DEFAULT_PAGE_SIZE };
 
 export interface ListState {
   page: number;
@@ -54,7 +54,16 @@ export function useApizedListState(initial: Partial<ListState> = {}) {
 export type ResourcePath = string | { path: string; scope: Record<string, string> };
 
 /** A list query's options: the abort signal belongs to the query, not to the caller. */
-type ListQueryOptions = Omit<ListOptions, 'signal'>;
+/** Options for a list query, plus an escape hatch for terms the client's query builder cannot express. */
+export type ListQueryOptions = Omit<ListOptions, 'signal'> & {
+  /**
+   * Fetches the page instead of the client's `resource(...).list()`. Use it when a term cannot go
+   * through the client at all — dotted search on a server that only supports one hop, or a term the
+   * client refuses to serialise. The hook still owns the query key, cancellation and state, so the
+   * fallback path is not a second caching mechanism.
+   */
+  fetchPage?: (options: ListOptions & { signal?: AbortSignal }) => Promise<Page<unknown>>;
+};
 /** A detail query's options, for the same reason. */
 type GetQueryOptions = Omit<RequestOptions, 'signal'>;
 
@@ -103,6 +112,30 @@ function isScopeLike(value: unknown): boolean {
  * options first; one with scopes takes its scope object first. The branch follows the descriptor's
  * declared scopes, not the shape of the argument, so a scope object is never read as options.
  */
+/** Trailing arguments for a descriptor-typed mutation: an optional scope object, then request options. */
+export type DescriptorMutationArguments<D extends ResourceDescriptor> = D['scopes'] extends readonly []
+  ? [options?: RequestOptions]
+  : string[] extends D['scopes']
+    ? [options?: RequestOptions] | [scope: ResourceScopes<D>, options?: RequestOptions]
+    : [scope: ResourceScopes<D>, options?: RequestOptions];
+
+/**
+ * Mutations split their arguments the same way list and get do, following the descriptor's declared
+ * scopes. A scope-shaped object passed where options belong fails the mutation instead of being
+ * ignored, which is the failure a widened descriptor would otherwise let through silently.
+ */
+function mutationArguments(descriptor: ResourceDescriptor, rest: readonly unknown[]) {
+  const scoped = descriptor.scopes.length > 0;
+  const misuse = !scoped && isScopeLike(rest[0])
+    ? new TypeError(`The ${descriptor.name} resource descriptor declares no scopes, so the first argument after it is request options; received scope-like keys: ${Object.keys(rest[0] as object).join(', ')}`)
+    : undefined;
+  return {
+    scope: (scoped ? rest[0] : undefined) as Record<string, string> | undefined,
+    options: (scoped ? rest[1] : rest[0]) as RequestOptions | undefined,
+    misuse,
+  };
+}
+
 function descriptorArguments(descriptor: ResourceDescriptor, rest: readonly unknown[]) {
   const scoped = descriptor.scopes.length > 0;
   // A descriptor whose `scopes` was widened to `string[]` cannot say at compile time whether it
@@ -155,7 +188,14 @@ export function useApizedList<T, Result = T>(key: QueryKey, path: ResourcePath |
   const client = useApizedClient();
   if (!isDescriptor(path)) {
     const [options, enabled] = rest as [ListQueryOptions | undefined, boolean | undefined];
-    return useQuery({ queryKey: key, enabled: enabled ?? true, queryFn: ({ signal }) => resolveResource<T>(client, path).list<Result>({ ...options, signal }) });
+    const fetchPage = options?.fetchPage;
+    return useQuery({
+      queryKey: key,
+      enabled: enabled ?? true,
+      queryFn: ({ signal }) => (fetchPage
+        ? fetchPage({ ...options, signal }) as Promise<Page<Result>>
+        : resolveResource<T>(client, path).list<Result>({ ...options, signal })),
+    });
   }
   const { scope, options, enabled, misuse } = descriptorArguments(path, rest);
   return useQuery({
@@ -193,17 +233,48 @@ export function useApizedGet<T, Result = T>(key: QueryKey, path: ResourcePath | 
 }
 
 // Mutations are explicit. Cache invalidation and concurrent-write policy belong to the caller.
-export function useApizedCreate<T, Body = Partial<T>, Result = T>(path: ResourcePath, options?: RequestOptions) {
+// A descriptor is accepted wherever a path is, so holding one never forces a hand-written path.
+export function useApizedCreate<T, Body = Partial<T>, Result = T>(path: ResourcePath, options?: RequestOptions): UseMutationResult<Result, Error, Body>;
+export function useApizedCreate<T = unknown, Body = Partial<T>, Result = T, D extends ResourceDescriptor = ResourceDescriptor>(descriptor: DescriptorWith<D, 'create'>, ...rest: DescriptorMutationArguments<D>): UseMutationResult<Result, Error, Body>;
+export function useApizedCreate<T = unknown, Body = Partial<T>, Result = T>(resource: ResourcePath | ResourceDescriptor, ...rest: unknown[]): UseMutationResult<Result, Error, Body> {
   const client = useApizedClient();
-  return useMutation({ retry: false, mutationFn: (body: Body) => resolveResource<T>(client, path).create<Result>(body, options) });
+  return useMutation({
+    retry: false,
+    mutationFn: (body: Body) => {
+      if (!isDescriptor(resource)) return resolveResource<T>(client, resource).create<Result>(body, rest[0] as RequestOptions | undefined);
+      const { scope, options, misuse } = mutationArguments(resource, rest);
+      if (misuse) return Promise.reject(misuse);
+      return operation<(body: unknown, options?: RequestOptions) => Promise<Result>>(descriptorResource(client, resource, scope), 'create', resource.name)(body as unknown, options);
+    },
+  });
 }
 
-export function useApizedUpdate<T, Result = T>(path: ResourcePath, options?: RequestOptions) {
+export function useApizedUpdate<T, Result = T>(path: ResourcePath, options?: RequestOptions): UseMutationResult<Result, Error, { id: string; body: Partial<T> }>;
+export function useApizedUpdate<T = unknown, Result = T, D extends ResourceDescriptor = ResourceDescriptor>(descriptor: DescriptorWith<D, 'update'>, ...rest: DescriptorMutationArguments<D>): UseMutationResult<Result, Error, { id: string; body: Partial<T> }>;
+export function useApizedUpdate<T = unknown, Result = T>(resource: ResourcePath | ResourceDescriptor, ...rest: unknown[]): UseMutationResult<Result, Error, { id: string; body: Partial<T> }> {
   const client = useApizedClient();
-  return useMutation({ retry: false, mutationFn: ({ id, body }: { id: string; body: Partial<T> }) => resolveResource<T>(client, path).update<Result>(id, body, options) });
+  return useMutation({
+    retry: false,
+    mutationFn: ({ id, body }: { id: string; body: Partial<T> }) => {
+      if (!isDescriptor(resource)) return resolveResource<T>(client, resource).update<Result>(id, body, rest[0] as RequestOptions | undefined);
+      const { scope, options, misuse } = mutationArguments(resource, rest);
+      if (misuse) return Promise.reject(misuse);
+      return operation<(id: string, body: unknown, options?: RequestOptions) => Promise<Result>>(descriptorResource(client, resource, scope), 'update', resource.name)(id, body, options);
+    },
+  });
 }
 
-export function useApizedRemove<T>(path: ResourcePath, options?: RequestOptions) {
+export function useApizedRemove<T>(path: ResourcePath, options?: RequestOptions): UseMutationResult<void, Error, string>;
+export function useApizedRemove<T = unknown, D extends ResourceDescriptor = ResourceDescriptor>(descriptor: DescriptorWith<D, 'remove'>, ...rest: DescriptorMutationArguments<D>): UseMutationResult<void, Error, string>;
+export function useApizedRemove<T = unknown>(resource: ResourcePath | ResourceDescriptor, ...rest: unknown[]): UseMutationResult<void, Error, string> {
   const client = useApizedClient();
-  return useMutation({ retry: false, mutationFn: (id: string) => resolveResource<T>(client, path).remove(id, options) });
+  return useMutation({
+    retry: false,
+    mutationFn: (id: string) => {
+      if (!isDescriptor(resource)) return resolveResource<T>(client, resource).remove(id, rest[0] as RequestOptions | undefined);
+      const { scope, options, misuse } = mutationArguments(resource, rest);
+      if (misuse) return Promise.reject(misuse);
+      return operation<(id: string, options?: RequestOptions) => Promise<void>>(descriptorResource(client, resource, scope), 'remove', resource.name)(id, options);
+    },
+  });
 }

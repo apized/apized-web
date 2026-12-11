@@ -5,10 +5,12 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ContractValidationError } from './errors.js';
 import { generateSource } from './index.js';
+import { parse as parseYaml } from 'yaml';
 import { OpenApiAdapterError, YAML_CONVERSION_HINT, adaptOpenApiDocument, parseOpenApiText, type ContractArtifact } from './openapi.js';
 
 const USAGE = `Usage: apized-codegen --contract <path> [--out <path>] [--stdout]
        apized-codegen --openapi <path> [--out <path>] [--stdout]
+       apized-codegen --url <url> [--out <path>] [--stdout] [--check]
 
 Reads an Apized contract artifact, or the OpenAPI document a running Apized application serves, and
 writes generated TypeScript.
@@ -17,6 +19,10 @@ Options:
   --contract <path>  Path to a contract JSON file.
   --openapi <path>   Path to an OpenAPI 3.x document. JSON is always read; YAML is read only when the
                      runtime provides a parser (Bun does, Node does not).
+  --url <url>        URL of a running application. The Swagger UI bootstrap is followed to the
+                     document it points at, so a server root or its /swagger-ui/ both work.
+  --check            Regenerate and compare with --out instead of writing. Exits 1 when the committed
+                     file is out of date, which makes drift a failing build rather than a surprise.
   --out <path>       Path of the generated TypeScript file. Parent directories are created.
   --stdout           Write the generated source to stdout instead of a file.
   -h, --help         Show this message.
@@ -41,6 +47,34 @@ Exit codes:
 
 The output is deterministic: the same input always produces identical bytes.`;
 
+
+/** Matches the document link a Micronaut Swagger UI page bootstraps from, e.g. `swagger/x.yml`. */
+const SWAGGER_BOOTSTRAP = /["']([^"']*swagger\/[^"']+\.ya?ml)["']/i;
+
+/**
+ * Fetches the document a running application serves.
+ *
+ * Every application wrote this by hand: a Micronaut application serves Swagger UI at /swagger-ui/,
+ * which points at the document, so the useful entry point is the application or its UI rather than a
+ * file path. Following that indirection once here keeps it out of four scripts.
+ */
+async function fetchDocument(url: string, io: RunIo): Promise<string> {
+  const first = await fetch(url);
+  if (!first.ok) throw new Error(`${url} returned ${first.status} ${first.statusText}`);
+  const text = await first.text();
+  const looksLikeHtml = /^\s*<(!doctype|html)/i.test(text) || (first.headers.get('content-type') ?? '').includes('text/html');
+  if (!looksLikeHtml) return text;
+  const match = SWAGGER_BOOTSTRAP.exec(text);
+  if (match === null) {
+    throw new Error(`${url} served HTML without a Swagger document link; pass the document URL directly`);
+  }
+  const documentUrl = new URL(match[1], url).toString();
+  io.err(`Following the Swagger UI bootstrap to ${documentUrl}\n`);
+  const document = await fetch(documentUrl);
+  if (!document.ok) throw new Error(`${documentUrl} returned ${document.status} ${document.statusText}`);
+  return document.text();
+}
+
 export interface RunIo {
   out: (text: string) => void;
   err: (text: string) => void;
@@ -49,13 +83,15 @@ export interface RunIo {
 interface CliArguments {
   contract?: string;
   openapi?: string;
+  url?: string;
   out?: string;
   stdout: boolean;
+  check: boolean;
   help: boolean;
 }
 
 function parseArguments(argv: readonly string[]): CliArguments {
-  const parsed: CliArguments = { stdout: false, help: false };
+  const parsed: CliArguments = { stdout: false, check: false, help: false };
   for (let index = 0; index < argv.length; index++) {
     const argument = argv[index];
     const [flag, inline] = argument.startsWith('--') && argument.includes('=')
@@ -73,6 +109,13 @@ function parseArguments(argv: readonly string[]): CliArguments {
         break;
       case '--openapi':
         parsed.openapi = next();
+        break;
+      case '--url':
+        parsed.url = next();
+        break;
+      case '--check':
+        if (inline !== undefined) throw new TypeError('Option --check does not take a value');
+        parsed.check = true;
         break;
       case '--out':
         parsed.out = next();
@@ -110,12 +153,17 @@ export async function run(argv: readonly string[], io: RunIo = { out: text => pr
     io.out(`${USAGE}\n`);
     return 0;
   }
-  if (args.contract !== undefined && args.openapi !== undefined) {
-    io.err(`Pass either --contract or --openapi, not both.\n\n${USAGE}\n`);
+  const sources = [args.contract, args.openapi, args.url].filter(source => source !== undefined);
+  if (sources.length > 1) {
+    io.err(`Pass exactly one of --contract, --openapi or --url.\n\n${USAGE}\n`);
     return 2;
   }
-  if (!args.contract && !args.openapi) {
-    io.err(`Missing required option --contract <path> or --openapi <path>.\n\n${USAGE}\n`);
+  if (sources.length === 0) {
+    io.err(`Missing required option --contract <path>, --openapi <path> or --url <url>.\n\n${USAGE}\n`);
+    return 2;
+  }
+  if (args.check && !args.out) {
+    io.err(`--check needs --out <path>: there is nothing to compare against.\n\n${USAGE}\n`);
     return 2;
   }
   if (!args.stdout && !args.out) {
@@ -123,14 +171,14 @@ export async function run(argv: readonly string[], io: RunIo = { out: text => pr
     return 2;
   }
 
-  const source = args.contract ?? args.openapi!;
-  const label = args.contract ? 'contract' : 'OpenAPI document';
+  const source = args.contract ?? args.openapi ?? args.url!;
+  const label = args.contract ? 'contract' : args.url ? 'OpenAPI document' : 'OpenAPI document';
 
   let text: string;
   try {
-    text = await readFile(source, 'utf8');
+    text = args.url === undefined ? await readFile(source, 'utf8') : await fetchDocument(args.url, io);
   } catch (cause) {
-    io.err(`Cannot read ${label} file "${source}": ${(cause as Error).message}\n`);
+    io.err(`Cannot read ${label} ${args.url === undefined ? `file "${source}"` : `from "${source}"`}: ${(cause as Error).message}\n`);
     return 1;
   }
 
@@ -144,7 +192,9 @@ export async function run(argv: readonly string[], io: RunIo = { out: text => pr
     }
   } else {
     try {
-      const document = parseOpenApiText(text);
+      // YAML is the format a Micronaut application serves. The parser is bundled into this binary,
+      // so reading a live document needs no extra install and no conversion step.
+      const document = parseOpenApiText(text, { yaml: { parse: (yamlText: string) => parseYaml(yamlText) } });
       const adaptation = adaptOpenApiDocument(document);
       // Reported rather than dropped: a reviewer has to see that routes exist which the generated
       // client does not cover, and why each one was left out.
@@ -180,6 +230,22 @@ export async function run(argv: readonly string[], io: RunIo = { out: text => pr
   }
 
   if (args.stdout) io.out(generated);
+  if (args.check && args.out) {
+    const target = resolve(args.out);
+    let existing: string | undefined;
+    try {
+      existing = await readFile(target, 'utf8');
+    } catch {
+      io.err(`${args.out} does not exist, so it cannot be checked; run without --check to create it.\n`);
+      return 1;
+    }
+    if (existing !== generated) {
+      io.err(`${args.out} is out of date: regenerating from "${source}" would change it. Run without --check to update it.\n`);
+      return 1;
+    }
+    io.err(`${args.out} is up to date.\n`);
+    return 0;
+  }
   if (args.out) {
     const target = resolve(args.out);
     try {

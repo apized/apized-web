@@ -13,7 +13,7 @@ export interface RequestOptions { fields?: string[]; headers?: HeadersInit; sign
 /** Per-grammar permission to send dotted search or sort field paths. Absent means "use the client default". */
 export interface NestedPaths { search?: boolean; sort?: boolean; }
 export interface ListOptions extends RequestOptions { page?: number; pageSize?: number; search?: SearchTerm[]; sort?: SortTerm[]; nestedPaths?: NestedPaths; }
-export interface EndpointOptions { body?: unknown; query?: Record<string, string | number | boolean | readonly (string | number | boolean)[]>; headers?: HeadersInit; signal?: AbortSignal; response?: 'json' | 'none'; }
+export interface EndpointOptions { body?: unknown; query?: Record<string, string | number | boolean | readonly (string | number | boolean)[]>; headers?: HeadersInit; signal?: AbortSignal; response?: 'json' | 'none' | 'text' | 'blob' | 'arrayBuffer'; }
 export interface ClientOptions {
   baseUrl: string;
   fetch?: typeof fetch;
@@ -346,7 +346,8 @@ export function createClient(config: ClientOptions) {
     });
     const root = new URL(encoded.join('/'), base);
 
-    async function request<R>(method: string, id: string | undefined, body: unknown, options: ListOptions = {}, list = false, expectsBody = true, params?: EndpointOptions['query']): Promise<R> {
+    async function request<R>(method: string, id: string | undefined, body: unknown, options: ListOptions = {}, list = false, expectsBody: boolean | 'none' | 'json' | 'text' | 'blob' | 'arrayBuffer' = true, params?: EndpointOptions['query']): Promise<R> {
+      const type: 'none' | 'json' | 'text' | 'blob' | 'arrayBuffer' = expectsBody === true ? 'json' : expectsBody === false ? 'none' : expectsBody;
       const url = new URL(root);
       if (id !== undefined) {
         if (!id || id === '.' || id === '..') throw new TypeError('Invalid resource id');
@@ -367,6 +368,22 @@ export function createClient(config: ClientOptions) {
       if (body !== undefined && !headers.has('content-type')) headers.set('content-type', 'application/json');
       try {
         const response = await transport(url, { method, headers, signal: options.signal, credentials: config.credentials, body: body === undefined ? undefined : JSON.stringify(body) });
+        // A binary or plain-text response is read as what it is, never as JSON. `type` is the mode the
+        // caller asked for: 'json' validates, 'none' discards, anything else returns the raw body.
+        if (type !== 'none' && type !== 'json') {
+          let body: unknown;
+          try {
+            if (type === 'blob') body = await response.blob();
+            else if (type === 'arrayBuffer') body = await response.arrayBuffer();
+            else body = await response.text();
+          } catch (cause) {
+            if (options.signal?.aborted || (cause instanceof Error && cause.name === 'AbortError')) throw cause;
+            if (!response.ok) throw new ApiError(response.status, undefined, response, { cause });
+            throw cause;
+          }
+          if (!response.ok) throw new ApiError(response.status, body, response);
+          return body as R;
+        }
         let text: string;
         try {
           text = await response.text();
@@ -381,8 +398,8 @@ export function createClient(config: ClientOptions) {
           try { parsed = JSON.parse(text); validJson = true; } catch { parsed = text; }
         }
         if (!response.ok) throw new ApiError(response.status, parsed, response);
-        if (expectsBody && !validJson) throw new ResponseError(response.status, text, response);
-        return (expectsBody ? parsed : undefined) as R;
+        if (type !== 'none' && !validJson) throw new ResponseError(response.status, text, response);
+        return (type === 'none' ? undefined : parsed) as R;
       } catch (error) {
         // Report without ever masking the original failure.
         if (config.onProblem) {
@@ -434,13 +451,16 @@ export function createClient(config: ClientOptions) {
   }
   function endpoint(path: string, scope?: Record<string, string>) {
     const { request } = target<unknown>(path, scope);
-    function call<R>(method: string, options: EndpointOptions & { response: 'none' }): Promise<void>;
+    function call(method: string, options: EndpointOptions & { response: 'none' }): Promise<void>;
+    function call(method: string, options: EndpointOptions & { response: 'text' }): Promise<string>;
+    function call(method: string, options: EndpointOptions & { response: 'blob' }): Promise<Blob>;
+    function call(method: string, options: EndpointOptions & { response: 'arrayBuffer' }): Promise<ArrayBuffer>;
     function call<R>(method: string, options?: EndpointOptions & { response?: 'json' }): Promise<R>;
-    function call<R>(method: string, options: EndpointOptions): Promise<R | void>;
-    function call<R>(method: string, options: EndpointOptions = {}): Promise<R | void> {
+    function call<R>(method: string, options: EndpointOptions): Promise<R | void | string | Blob | ArrayBuffer>;
+    function call<R>(method: string, options: EndpointOptions = {}): Promise<R | void | string | Blob | ArrayBuffer> {
       if (!/^(GET|POST|PUT|PATCH|DELETE)$/.test(method)) throw new TypeError('Unsupported endpoint method');
-      if (options.response !== undefined && options.response !== 'json' && options.response !== 'none') throw new TypeError('Unsupported response mode');
-      return request<R>(method, undefined, options.body, options, false, options.response !== 'none', options.query);
+      if (options.response !== undefined && !['json', 'none', 'text', 'blob', 'arrayBuffer'].includes(options.response)) throw new TypeError('Unsupported response mode');
+      return request<R>(method, undefined, options.body, options, false, options.response ?? 'json', options.query);
     }
     return { request: call };
   }
