@@ -1,0 +1,98 @@
+{
+  "contractVersion": "1.0",
+  "generator": {
+    "apizedVersion": "2.0.6",
+    "engine": "micronaut"
+  },
+  "query": {
+    "search": {
+      "param": "search",
+      "separator": ",",
+      "operators": [
+        "=",
+        "!=",
+        "~=",
+        ">",
+        ">=",
+        "<",
+        "<=",
+        "<>",
+        "<!>"
+      ],
+      "nested": "unsupported"
+    },
+    "paging": {
+      "pageParam": "page",
+      "pageSizeParam": "pageSize",
+      "indexBase": 1,
+      "defaultPageSize": 50,
+      "maxPageSize": 100
+    }
+  },
+  "errors": {
+    "shape": "unspecified"
+  },
+  "models": [
+    {
+      "name": "Note",
+      "path": "notes",
+      "declaredPaths": [
+        "notes"
+      ],
+      "controller": true,
+      "operations": [
+        {
+          "kind": "list",
+          "method": "GET"
+        },
+        {
+          "kind": "get",
+          "method": "GET"
+        },
+        {
+          "kind": "create",
+          "method": "POST"
+        },
+        {
+          "kind": "update",
+          "method": "PUT"
+        },
+        {
+          "kind": "remove",
+          "method": "DELETE"
+        }
+      ],
+      "scopes": [],
+      "maxPageSize": 25,
+      "fields": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "readable": true,
+          "writable": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "requiredByDeclaredConstraint": true,
+          "searchable": true
+        },
+        {
+          "name": "body",
+          "type": "string"
+        },
+        {
+          "name": "createdAt",
+          "type": "timestamp",
+          "format": "date-time",
+          "readable": true,
+          "writable": false
+        },
+        {
+          "name": "category",
+          "type": "enum"
+        }
+      ]
+    }
+  ]
+}

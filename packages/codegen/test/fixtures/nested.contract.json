@@ -1,0 +1,51 @@
+{
+  "contractVersion": "1.1.0",
+  "generator": { "apizedVersion": "3.0.0", "engine": "spring" },
+  "query": {
+    "search": {
+      "param": "search",
+      "separator": "|",
+      "operators": ["=", "~="],
+      "nested": "supported"
+    },
+    "sort": { "param": "sort", "ascending": "+", "descending": "-", "separator": "|", "nested": "supported" },
+    "fields": { "param": "fields", "separator": "|", "nested": "supported" }
+  },
+  "errors": { "shape": "micronaut" },
+  "models": [
+    {
+      "name": "Ticket",
+      "path": "tickets",
+      "declaredPaths": ["tickets"],
+      "controller": true,
+      "operations": [
+        { "kind": "list", "method": "GET" },
+        { "kind": "get", "method": "GET" },
+        { "kind": "create", "method": "POST" }
+      ],
+      "scopes": [],
+      "fields": [
+        { "name": "id", "type": "uuid", "readable": true, "writable": false },
+        { "name": "subject", "type": "string", "requiredByDeclaredConstraint": true, "searchable": true, "sortable": true },
+        { "name": "version", "type": "number", "version": true, "readable": true, "writable": true },
+        { "name": "assignee", "type": "relation", "expandable": true, "relation": { "kind": "manyToOne", "target": "Person", "local": true } }
+      ]
+    },
+    {
+      "name": "Person",
+      "path": "people",
+      "declaredPaths": ["people"],
+      "controller": true,
+      "operations": [
+        { "kind": "list", "method": "GET" },
+        { "kind": "get", "method": "GET" }
+      ],
+      "scopes": [],
+      "maxPageSize": 20,
+      "fields": [
+        { "name": "id", "type": "uuid", "readable": true, "writable": false },
+        { "name": "email", "type": "string", "requiredByDeclaredConstraint": true, "searchable": true, "sortable": true }
+      ]
+    }
+  ]
+}

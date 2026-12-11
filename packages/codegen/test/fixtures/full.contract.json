@@ -1,0 +1,291 @@
+{
+  "contractVersion": "1.4.2",
+  "generator": {
+    "apizedVersion": "2.0.6",
+    "engine": "micronaut"
+  },
+  "query": {
+    "search": {
+      "param": "search",
+      "separator": ",",
+      "operators": [
+        "=",
+        "!=",
+        "~=",
+        ">",
+        ">=",
+        "<",
+        "<=",
+        "<>",
+        "<!>"
+      ],
+      "nested": "unsupported"
+    },
+    "sort": {
+      "param": "sort",
+      "ascending": ">",
+      "descending": "<",
+      "separator": ",",
+      "nested": "unsupported"
+    },
+    "fields": {
+      "param": "fields",
+      "separator": ",",
+      "nested": "supported"
+    },
+    "paging": {
+      "pageParam": "page",
+      "pageSizeParam": "pageSize",
+      "indexBase": 1,
+      "defaultPageSize": 50,
+      "maxPageSize": 100
+    }
+  },
+  "errors": {
+    "shape": "unspecified"
+  },
+  "models": [
+    {
+      "name": "Employee",
+      "path": "organizations/[organization]/employees",
+      "declaredPaths": [
+        "organizations/[organization]/employees",
+        "[organization]/employees"
+      ],
+      "controller": true,
+      "operations": [
+        {
+          "kind": "list",
+          "method": "GET"
+        },
+        {
+          "kind": "get",
+          "method": "GET"
+        },
+        {
+          "kind": "create",
+          "method": "POST"
+        },
+        {
+          "kind": "update",
+          "method": "PUT",
+          "overridden": true
+        },
+        {
+          "kind": "remove",
+          "method": "DELETE"
+        }
+      ],
+      "scopes": [
+        "organization"
+      ],
+      "maxPageSize": 50,
+      "fields": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "readable": true,
+          "writable": false
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "requiredByDeclaredConstraint": true,
+          "searchable": true,
+          "sortable": true
+        },
+        {
+          "name": "email",
+          "type": "string",
+          "searchable": true,
+          "sortable": true
+        },
+        {
+          "name": "status",
+          "type": "enum",
+          "values": [
+            "active",
+            "on_leave",
+            "inactive"
+          ],
+          "searchable": true,
+          "sortable": true
+        },
+        {
+          "name": "salary",
+          "type": "number",
+          "sortable": true
+        },
+        {
+          "name": "hiredAt",
+          "type": "timestamp",
+          "format": "date-time",
+          "readable": true,
+          "writable": false,
+          "sortable": true
+        },
+        {
+          "name": "version",
+          "type": "number",
+          "version": true,
+          "readable": true,
+          "writable": true
+        },
+        {
+          "name": "organization",
+          "type": "relation",
+          "requiredByDeclaredConstraint": true,
+          "expandable": true,
+          "relation": {
+            "kind": "manyToOne",
+            "target": "Organization",
+            "local": true
+          },
+          "requiredOnUpdate": true
+        },
+        {
+          "name": "manager",
+          "type": "relation",
+          "expandable": true,
+          "relation": {
+            "kind": "manyToOne",
+            "target": "Employee",
+            "local": true
+          }
+        },
+        {
+          "name": "skills",
+          "type": "relation",
+          "relation": {
+            "kind": "manyToMany",
+            "target": "Skill",
+            "local": true
+          }
+        },
+        {
+          "name": "authSubject",
+          "type": "relation",
+          "readable": true,
+          "writable": false,
+          "relation": {
+            "kind": "oneToOne",
+            "target": "Subject",
+            "local": false,
+            "federation": {
+              "api": "auth",
+              "type": "Subject",
+              "uri": "https://auth.example.test/subjects"
+            }
+          }
+        },
+        {
+          "name": "tags",
+          "type": "array",
+          "items": "string"
+        },
+        {
+          "name": "metadata",
+          "type": "object"
+        }
+      ]
+    },
+    {
+      "name": "Organization",
+      "path": "organizations",
+      "declaredPaths": [
+        "organizations"
+      ],
+      "controller": true,
+      "operations": [
+        {
+          "kind": "list",
+          "method": "GET"
+        },
+        {
+          "kind": "get",
+          "method": "GET"
+        },
+        {
+          "kind": "create",
+          "method": "POST"
+        },
+        {
+          "kind": "update",
+          "method": "PUT"
+        },
+        {
+          "kind": "remove",
+          "method": "DELETE"
+        }
+      ],
+      "scopes": [],
+      "maxPageSize": 100,
+      "fields": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "readable": true,
+          "writable": false
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "requiredByDeclaredConstraint": true,
+          "searchable": true,
+          "sortable": true
+        },
+        {
+          "name": "version",
+          "type": "number",
+          "version": true,
+          "readable": true,
+          "writable": true
+        },
+        {
+          "name": "parent",
+          "type": "relation",
+          "expandable": true,
+          "relation": {
+            "kind": "manyToOne",
+            "target": "Organization",
+            "local": true
+          }
+        },
+        {
+          "name": "owner",
+          "type": "relation",
+          "writable": false,
+          "relation": {
+            "kind": "manyToOne",
+            "target": "Employee",
+            "local": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "Skill",
+      "path": "skills",
+      "declaredPaths": [
+        "skills"
+      ],
+      "controller": false,
+      "operations": [],
+      "scopes": [],
+      "maxPageSize": 25,
+      "fields": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "readable": true,
+          "writable": false
+        },
+        {
+          "name": "label",
+          "type": "string",
+          "requiredByDeclaredConstraint": true
+        }
+      ]
+    }
+  ]
+}
