@@ -48,28 +48,30 @@ test('serializes multiple independent terms and paging', async () => {
   assert.equal(calls[0].searchParams.get('page'), '2');
 });
 
-test('nested paths stay rejected by default and can be opted into explicitly', async () => {
+test('nested paths are refused by default and permitted per grammar', async () => {
   const calls = [];
-  const client = createClient({ baseUrl: 'https://example.test', fetch: async (url) => { calls.push(url); return Response.json({ content: [] }); } });
+  const transport = async (url) => { calls.push(url); return Response.json({ content: [] }); };
 
   // Default: unchanged behaviour, dotted fields rejected before any request is made.
-  await assert.rejects(client.resource('items').list({ search: [{ field: 'category.name', operator: '=', value: 'x' }] }), /Nested search is not supported/);
-  await assert.rejects(client.resource('items').list({ sort: [{ field: 'category.name', direction: 'asc' }] }), /Nested sorting is not portable/);
+  const strict = createClient({ baseUrl: 'https://example.test', fetch: transport });
+  await assert.rejects(strict.resource('items').list({ search: [{ field: 'category.name', operator: '=', value: 'x' }] }), /Nested search is not supported/);
+  await assert.rejects(strict.resource('items').list({ sort: [{ field: 'category.name', direction: 'asc' }] }), /Nested sorting is not portable/);
   assert.equal(calls.length, 0);
 
-  // Opted in: dotted fields are accepted and serialized like any other path.
-  const nested = createClient({ baseUrl: 'https://example.test', allowNestedPaths: true, fetch: async (url) => { calls.push(url); return Response.json({ content: [] }); } });
-  await nested.resource('items').list({
-    search: [{ field: 'category.name', operator: '=', value: 'x' }, { field: 'name', operator: '~=', value: 'y' }],
-    sort: [{ field: 'category.createdAt', direction: 'desc' }],
-  });
+  // Enabling one grammar does not enable the other.
+  const searchOnly = createClient({ baseUrl: 'https://example.test', nestedPaths: { search: true }, fetch: transport });
+  await searchOnly.resource('items').list({ search: [{ field: 'category.name', operator: '=', value: 'x' }] });
+  await assert.rejects(searchOnly.resource('items').list({ sort: [{ field: 'category.name', direction: 'asc' }] }), /Nested sorting is not portable/);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].searchParams.get('search'), 'category.name=x,name~=y');
-  assert.equal(calls[0].searchParams.get('sort'), 'category.createdAt<');
+  assert.equal(calls[0].searchParams.get('search'), 'category.name=x');
+
+  // A single call can opt in without relaxing the client default.
+  await strict.resource('items').list({ sort: [{ field: 'category.createdAt', direction: 'desc' }], nestedPaths: { sort: true } });
+  assert.equal(calls[1].searchParams.get('sort'), 'category.createdAt<');
+  await assert.rejects(strict.resource('items').list({ search: [{ field: 'category.name', operator: '=', value: 'x' }] }), /Nested search is not supported/);
 
   // Opting in does not bypass path validation.
   for (const field of ['', 'category..name', '.name', 'name.', 'category-name']) {
-    await assert.rejects(nested.resource('items').list({ search: [{ field, operator: '=', value: 'x' }] }), TypeError);
+    await assert.rejects(searchOnly.resource('items').list({ search: [{ field, operator: '=', value: 'x' }] }), TypeError);
   }
-  assert.equal(calls.length, 1);
 });

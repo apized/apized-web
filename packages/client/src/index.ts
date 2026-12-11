@@ -10,7 +10,9 @@ export type SearchOperator = '=' | '!=' | '~=' | '>' | '>=' | '<' | '<=' | '<>' 
 export interface SearchTerm { field: string; operator: SearchOperator; value: string | number | boolean; }
 export interface SortTerm { field: string; direction: 'asc' | 'desc'; }
 export interface RequestOptions { fields?: string[]; headers?: HeadersInit; signal?: AbortSignal; }
-export interface ListOptions extends RequestOptions { page?: number; pageSize?: number; search?: SearchTerm[]; sort?: SortTerm[]; }
+/** Per-grammar permission to send dotted search or sort field paths. Absent means "use the client default". */
+export interface NestedPaths { search?: boolean; sort?: boolean; }
+export interface ListOptions extends RequestOptions { page?: number; pageSize?: number; search?: SearchTerm[]; sort?: SortTerm[]; nestedPaths?: NestedPaths; }
 export interface EndpointOptions { body?: unknown; query?: Record<string, string | number | boolean | readonly (string | number | boolean)[]>; headers?: HeadersInit; signal?: AbortSignal; response?: 'json' | 'none'; }
 export interface ClientOptions {
   baseUrl: string;
@@ -18,12 +20,13 @@ export interface ClientOptions {
   credentials?: RequestCredentials;
   headers?: HeadersInit | (() => HeadersInit | Promise<HeadersInit>);
   /**
-   * Allow dotted search and sort field paths. Off by default because both inspected engines only
-   * resolve one relationship hop and silently drop deeper predicates, so a dotted path can filter
-   * the wrong property rather than failing. Enable only against a server verified to implement
-   * nested queries, such as one whose contract declares `nested: "supported"`.
+   * Default permission for dotted search and sort field paths. Off by default because both inspected
+   * engines only resolve one relationship hop and silently drop deeper predicates, so a dotted path
+   * can filter the wrong property rather than failing. Enable per grammar only against a server
+   * verified to implement it, such as one whose contract declares `nested: "supported"`. A request
+   * may override either flag through `ListOptions.nestedPaths`.
    */
-  allowNestedPaths?: boolean;
+  nestedPaths?: NestedPaths;
 }
 
 export class ApiError extends Error {
@@ -52,7 +55,7 @@ function propertyPath(value: string): string {
 
 const searchOperators: readonly string[] = ['=', '!=', '~=', '>', '>=', '<', '<=', '<>', '<!>'];
 
-function query(url: URL, options: ListOptions, list: boolean, allowNestedPaths: boolean): void {
+function query(url: URL, options: ListOptions, list: boolean, nestedPaths: Required<NestedPaths>): void {
   if (options.fields?.length) url.searchParams.set('fields', options.fields.map(selectedField).join(','));
   if (!list) return;
   for (const key of ['page', 'pageSize'] as const) {
@@ -69,12 +72,12 @@ function query(url: URL, options: ListOptions, list: boolean, allowNestedPaths: 
     // The server splits on commas and identifies operators anywhere in the term.
     if (!value || /[,!=~<>]/.test(value)) throw new TypeError('Search values must be nonempty and cannot contain commas or operator characters');
     const field = propertyPath(term.field);
-    if (field.includes('.') && !allowNestedPaths) throw new TypeError('Nested search is not supported until server behavior is verified');
+    if (field.includes('.') && !nestedPaths.search) throw new TypeError('Nested search is not supported until server behavior is verified');
     return `${field}${term.operator}${value}`;
   }).join(','));
   if (options.sort?.length) url.searchParams.set('sort', options.sort.map(term => {
     const field = propertyPath(term.field);
-    if (field.includes('.') && !allowNestedPaths) throw new TypeError('Nested sorting is not portable across Apized engines');
+    if (field.includes('.') && !nestedPaths.sort) throw new TypeError('Nested sorting is not portable across Apized engines');
     if (term.direction !== 'asc' && term.direction !== 'desc') throw new TypeError('Invalid sort direction');
     return `${field}${term.direction === 'asc' ? '>' : '<'}`;
   }).join(','));
@@ -126,7 +129,10 @@ export function createClient(config: ClientOptions) {
         if (!id || id === '.' || id === '..') throw new TypeError('Invalid resource id');
         url.pathname += `/${encodeURIComponent(id)}`;
       }
-      query(url, options, list, config.allowNestedPaths === true);
+      query(url, options, list, {
+        search: options.nestedPaths?.search ?? config.nestedPaths?.search ?? false,
+        sort: options.nestedPaths?.sort ?? config.nestedPaths?.sort ?? false,
+      });
       if (params) for (const [key, value] of Object.entries(params)) {
         for (const item of Array.isArray(value) ? value : [value]) {
           if (!['string', 'number', 'boolean'].includes(typeof item) || (typeof item === 'number' && !Number.isFinite(item))) throw new TypeError('Invalid query value');
