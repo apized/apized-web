@@ -102,6 +102,23 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * A failure thrown by the transport itself: no response was received.
+ *
+ * It exists because the error a `fetch` implementation throws is not reliably distinguishable from an
+ * unrelated programming error. A `TypeError` from anywhere used to be reported as a network failure,
+ * which is how a WebAuthn argument error was once classified as "the request could not be completed".
+ */
+export class NetworkError extends Error {
+  constructor(cause: unknown) {
+    // Keep whatever the transport said: "connection lost" is the diagnostic a caller needs, and the
+    // message is local rather than server text, so there is nothing sensitive to hide.
+    const detail = cause instanceof Error && cause.message ? cause.message : undefined;
+    super(detail === undefined ? 'The request could not be completed' : `The request could not be completed: ${detail}`, { cause });
+    this.name = 'NetworkError';
+  }
+}
+
 export class ResponseError extends Error {
   constructor(public readonly status: number, public readonly body: string, public readonly response: Response) {
     super(`Expected a JSON response from Apized (${status})`);
@@ -175,8 +192,8 @@ export function apiProblem(error: unknown, shape: ErrorShape = 'unspecified'): A
   if (named === 'AbortError') {
     return { kind: 'aborted', status: 0, message: 'The request was cancelled', messages: [], fieldErrors: [], cause: error };
   }
-  if (named === 'TypeError') {
-    return { kind: 'network', status: 0, message: 'The request could not be completed', messages: [], fieldErrors: [], cause: error };
+  if (error instanceof NetworkError) {
+    return { kind: 'network', status: 0, message: error.message, messages: [], fieldErrors: [], cause: error };
   }
   const fallback = typeof error === 'string' && error.trim() ? error : 'The request failed';
   return { kind: 'unknown', status: 0, message: fallback, messages: [], fieldErrors: [], cause: error };
@@ -367,7 +384,14 @@ export function createClient(config: ClientOptions) {
       new Headers(options.headers).forEach((value, key) => headers.set(key, value));
       if (body !== undefined && !headers.has('content-type')) headers.set('content-type', 'application/json');
       try {
-        const response = await transport(url, { method, headers, signal: options.signal, credentials: config.credentials, body: body === undefined ? undefined : JSON.stringify(body) });
+        let response: Response;
+        try {
+          response = await transport(url, { method, headers, signal: options.signal, credentials: config.credentials, body: body === undefined ? undefined : JSON.stringify(body) });
+        } catch (cause) {
+          // Cancellation stays a cancellation; anything else the transport throws is a transport failure.
+          if (options.signal?.aborted || (cause instanceof Error && cause.name === 'AbortError')) throw cause;
+          throw new NetworkError(cause);
+        }
         // A binary or plain-text response is read as what it is, never as JSON. `type` is the mode the
         // caller asked for: 'json' validates, 'none' discards, anything else returns the raw body.
         if (type !== 'none' && type !== 'json') {

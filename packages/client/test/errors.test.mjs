@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createClient, apiProblem, ApiError, ResponseError } from '../dist/index.js';
+import { createClient, apiProblem, ApiError, NetworkError, ResponseError } from '../dist/index.js';
 
 const okPage = () => Response.json({ content: [], page: 1, pageSize: 50, totalPages: 0, total: 0 });
 const failing = (body, status = 400, contentType = 'application/json') =>
@@ -44,7 +44,9 @@ test('classifies transport failures, aborts and unreadable bodies', () => {
   assert.equal(apiProblem(new ResponseError(200, 'not json', new Response())).kind, 'malformed');
   const abort = Object.assign(new Error('cancelled'), { name: 'AbortError' });
   assert.equal(apiProblem(abort).kind, 'aborted');
-  assert.equal(apiProblem(new TypeError('Failed to fetch')).kind, 'network');
+  // A bare TypeError is no longer network: only a failure the transport threw is.
+  assert.equal(apiProblem(new TypeError('Failed to fetch')).kind, 'unknown');
+  assert.equal(apiProblem(new NetworkError(new TypeError('Failed to fetch'))).kind, 'network');
   assert.equal(apiProblem('boom').kind, 'unknown');
   assert.equal(apiProblem(undefined).message, 'The request failed');
   for (const value of [undefined, null, 0, { weird: true }, new Error('x')]) {
@@ -81,4 +83,30 @@ test('onProblem stays silent on success', async () => {
   const client = createClient({ baseUrl: 'https://example.test', onProblem: problem => seen.push(problem), fetch: async () => okPage() });
   await client.resource('items').list();
   assert.equal(seen.length, 0);
+});
+
+test('a failure the transport throws is a network problem, whatever its type', async () => {
+  const client = createClient({ baseUrl: 'https://example.test', fetch: async () => { throw new TypeError('Failed to fetch'); } });
+  await assert.rejects(client.resource('items').get('1'), error => error instanceof NetworkError);
+  const problem = apiProblem(await client.resource('items').get('1').catch(error => error));
+  assert.equal(problem.kind, 'network');
+  assert.equal(problem.status, 0);
+});
+
+test('a TypeError from anywhere else is not reported as a network failure', () => {
+  // The distinction that matters: a WebAuthn argument error and a dropped connection used to share a
+  // classification, so a real bug looked like a connectivity problem.
+  const programmingError = new TypeError('credentials.create: missing challenge');
+  const problem = apiProblem(programmingError);
+  assert.notEqual(problem.kind, 'network');
+  assert.equal(problem.kind, 'unknown');
+});
+
+test('cancellation while the transport is in flight stays a cancellation', async () => {
+  const controller = new AbortController();
+  const client = createClient({
+    baseUrl: 'https://example.test',
+    fetch: async () => { controller.abort(); throw Object.assign(new Error('cancelled'), { name: 'AbortError' }); },
+  });
+  await assert.rejects(client.resource('items').get('1', { signal: controller.signal }), error => error.name === 'AbortError');
 });

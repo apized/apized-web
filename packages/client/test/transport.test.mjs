@@ -16,7 +16,9 @@ test('preserves JSON error bodies and propagates network failures', async () => 
   await assert.rejects(resource.get('id'), error => error instanceof ApiError && error.status === 403 && error.body.errors[0].message === 'denied');
   const failure = new Error('network');
   const disconnected = createClient({ baseUrl: 'https://example.test', fetch: async () => { throw failure; } }).resource('items');
-  await assert.rejects(disconnected.get('id'), error => error === failure);
+  // A transport failure is wrapped so it is identifiable by provenance; the original error stays on
+  // `cause`, which is what a caller needs to inspect it.
+  await assert.rejects(disconnected.get('id'), error => error.name === 'NetworkError' && error.cause === failure);
 });
 
 test('preserves HTTP error context when reading the response body fails', async () => {
