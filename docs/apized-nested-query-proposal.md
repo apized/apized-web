@@ -34,12 +34,13 @@ the entity related through `a.b`; the server filters `b` on the entity related t
 This is not a rejected request. It is a valid-looking query against a **different property on a
 different type**, answered with a 200 and rows the caller did not ask for.
 
-### Failure 2: an unknown first segment drops the predicate
+### Not a failure: an unknown first segment skips the predicate
 
-`if (property.isEmpty()) continue termLoop;` skips the term entirely. A typo, a renamed relation or a
-scope field that is not a relation yields an **unfiltered** result set rather than an error. For search
-terms used as a security or tenancy filter, that is the worst possible failure direction: more data,
-not less.
+`if (property.isEmpty()) continue termLoop;` skips the term rather than erroring. **This is intended
+behaviour, confirmed by the project owner, and is not proposed for change.** It is recorded here only
+because it bounds what a client may assume: a filter on a relation that does not exist yields the
+unfiltered set, so an application must not treat a nested search term as a guarantee that filtering
+happened. Generated clients therefore must not emit nested paths unless a server explicitly opts in.
 
 ### Failure 3 (adjacent): nested sorting
 
@@ -65,9 +66,10 @@ Two options. The first is small and removes the wrong-answer class; the second m
 ### Option A (recommended): reject what cannot be answered correctly
 
 - Any search field with **more than two** segments → `400 Bad Request` naming the field.
-- A dotted field whose first segment is missing, or is not a relation → `400`, rather than dropping the
-  term.
 - A dotted **sort** field → `400` for the same reason, until sorting is given a resolver.
+
+Nothing else changes. In particular an unknown first segment keeps skipping the predicate, because
+that is intended and this proposal does not touch it.
 
 Effect: `a.b` keeps working exactly as it does today. `a.b.c` starts failing loudly instead of
 answering a different question. Bodies of the form `{"errors":[{"message": …}]}` fit the error shape
@@ -83,13 +85,13 @@ if (split.length > 2) {
 }
 if (split.length == 2) {
   Optional<BeanProperty<Object, Object>> property = fieldClassIntrospection.getProperty(split[0]);
-  if (property.isEmpty() || !Model.class.isAssignableFrom(property.get().getType())) {
-    throw new BadRequestException("Search field '" + searchTerm.getField()
-        + "' does not start at a relation of " + introspection.getBeanType().getSimpleName());
-  }
+  // An unknown relation keeps its documented behaviour: the term is skipped, not rejected.
+  if (property.isEmpty()) continue termLoop;
   from = ((PersistentEntityFrom<?, ?>) root).join(split[0], Join.Type.INNER);
   field = split[1];
-  fieldClassIntrospection = BeanIntrospection.getIntrospection(property.get().getType());
+  if (Model.class.isAssignableFrom(property.get().getType())) {
+    fieldClassIntrospection = BeanIntrospection.getIntrospection(property.get().getType());
+  } else break;
 }
 ```
 
@@ -115,12 +117,13 @@ patch. Worth doing only if real consumers need depth beyond one.
 
 1. `status=active` on a related entity returns the filtered set — the case that must keep working.
 2. `relation.sub.property` → 400 with the field named, and **no rows returned**.
-3. `notARelation.field` → 400, and specifically **not** an unfiltered result set.
-4. `doesNotExist.field` → 400.
-5. A dotted sort field → 400.
-6. A flat search on the same endpoint still works, proving the guard did not over-reach.
+3. A dotted sort field → 400.
+4. A flat search on the same endpoint still works, proving the guard did not over-reach.
+5. `doesNotExist.field` still returns the unfiltered set — a regression test pinning the documented
+   behaviour so a later refactor does not silently change it either way.
 
-Test 3 is the important one: it is the assertion that would fail today.
+Test 2 is the assertion that fails today; test 5 exists so the skip behaviour is protected rather than
+left ambiguous.
 
 ## What this does not fix
 
@@ -131,5 +134,6 @@ Test 3 is the important one: it is the assertion that would fail today.
 
 ## Decision requested
 
-Approve Option A as a defect fix (and I will prepare the patch for your review), or defer it and keep
-the client-side mitigation. Option B should not start without a consumer that needs depth beyond one.
+Approve Option A as a defect fix limited to over-deep paths and dotted sorts (and I will prepare the
+patch for your review), or defer it and keep the client-side mitigation. Option B should not start
+without a consumer that needs depth beyond one.

@@ -291,6 +291,19 @@ Establish, for each candidate surface, whether it calls an Apized API at all bef
 capability as validated. A negative answer is a useful result: it prevents designing packages around
 apps that would never adopt them.
 
+## Settled: an unknown relation deliberately skips the predicate
+
+Skipping a search term whose first segment is not a relation is **intended server behaviour**, confirmed
+by the project owner. It is not a defect and must not be "fixed" or proposed again.
+
+The consequence bounds what these packages may assume: a nested filter is not a guarantee that
+filtering happened, because the server can answer with the unfiltered set. That is why
+`@apized/client` rejects dotted paths by default and `@apized/codegen` makes them inexpressible unless a
+contract declares `nested: "supported"`. Both stay as they are.
+
+Only over-deep paths (more than one relation hop, silently evaluated as the first two segments) and
+dotted sort fields remain open, described in `docs/apized-nested-query-proposal.md`.
+
 ## Deliberately out of scope
 
 Rejected by the surveys, or rejected here as wrong to package:
