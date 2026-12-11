@@ -49,6 +49,26 @@ Both engines pass a dotted sort field straight to the framework's `Sort` with no
 unresolvable nested property — throw, ignore or mis-sort — is unspecified by Apized and differs per
 engine. The same class of problem with no defined behaviour.
 
+## Three different mechanisms, often confused
+
+Deep paths appear to work because two of the three mechanisms genuinely do. Distinguishing them
+matters, because the defect only affects the third.
+
+| Mechanism | Depth | Where |
+| --- | --- | --- |
+| `fields` projection, dotted or nested | any depth | `ModelSerde` walks the encoder's current path and descends the `fields` map per segment, so `fields=legs.index,name` works |
+| Nested `search`/`sort` trees for entities reached while serializing | per nested resource | The same walker descends `search` and `sort` maps by path |
+| Dotted field string at the **top-level** `search` parameter | one relationship hop | The loop in this proposal |
+
+So a request like `?fields=legs.index` is a projection and is depth-capable. A request like
+`?search=legs.index>3` is a top-level dotted search and handles exactly one hop. They are not the same
+feature, and "nested search works" from experience with the first does not imply anything about the
+third.
+
+Inventory of the surveyed applications: no application sends a top-level dotted search at all, and the
+only dotted sort is a two-segment path. That makes this a latent API-shape defect rather than something
+observed in production — which is the argument for fixing it cheaply now rather than urgently.
+
 ## Why it matters now
 
 `@apized/client` rejects dotted search and sort paths by default precisely because of this, and
