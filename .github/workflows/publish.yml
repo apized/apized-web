@@ -57,9 +57,27 @@ jobs:
       - name: Verify published package versions
         shell: bash
         run: |
+          # npm answers a successful publish with "Your package is being processed and may take a few
+          # minutes to become available", so a single immediate view routinely returns 404 and failed
+          # this step on releases that had in fact published. Poll instead of asserting once.
+          failed=0
           for manifest in packages/*/package.json; do
             name=$(node -p "require('./$manifest').name")
             private=$(node -p "require('./$manifest').private === true")
             [ "$private" = "true" ] && continue
-            npm view "$name@${GITHUB_REF_NAME}" version --registry=https://registry.npmjs.org
+            found=false
+            for attempt in $(seq 1 20); do
+              if npm view "$name@${GITHUB_REF_NAME}" version --registry=https://registry.npmjs.org >/dev/null 2>&1; then
+                echo "$name@${GITHUB_REF_NAME} is available"
+                found=true
+                break
+              fi
+              echo "waiting for $name@${GITHUB_REF_NAME} to appear (attempt ${attempt}/20)"
+              sleep 30
+            done
+            if [ "$found" != "true" ]; then
+              echo "::error::$name@${GITHUB_REF_NAME} did not appear in the registry after 10 minutes. The publish log above may still show success; check npm for a held or failed publish before re-running."
+              failed=1
+            fi
           done
+          exit $failed
