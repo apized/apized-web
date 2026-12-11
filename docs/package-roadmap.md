@@ -13,7 +13,8 @@ marked as such and needs a second data point before it earns a package.
 | --- | --- | --- |
 | `auth-web` | React + Apized 2.0.6, migrated to the packages | Adapter code that survived migration, error/UX contract, auth-server flows |
 | `vivi-web` | React + Apized 1.1.8, not yet a package consumer | ~450 lines of hand-written wire layer, ~313 lines of mirrored models, checkout flows |
-| `vivi-server` | Java, Micronaut, Apized 1.1.8 | Proof that a Micronaut Apized server exposes OpenAPI |
+| `vivi-server` | Java, Micronaut, Apized 1.1.8 | OpenAPI served because the *application* adds the Micronaut processor — not an Apized contract |
+| `apized` server | Java, 3.0.1-SNAPSHOT | Source-level answer on what Apized itself emits |
 
 Both app surveys were static and read-only. No runtime or browser verification was performed, and
 **version parity is unproven**: the packages have only been exercised against 2.0.6, while
@@ -69,7 +70,7 @@ uses `BroadcastChannel`, so an in-memory-only mechanism must not silently replac
 
 **Target:** `@apized/react`.
 
-## 4. Generated contracts (both apps propose it; one server proves it is possible)
+## 4. Generated contracts (both apps propose it; generation is narrower than it looks)
 
 Both apps hand-maintain server contracts, and both show drift risk:
 
@@ -80,15 +81,36 @@ Both apps hand-maintain server contracts, and both show drift risk:
   declarations; overlapping but deliberately distinct types (`Favourite`, `ViviLocation`,
   `SearchLocation`) that must not be conflated.
 
-Feasibility evidence: `vivi-server` uses the Micronaut OpenAPI processor and serves OpenAPI, with
-scoped models declaring read-only, validation and computed fields.
+**Apized does not own a published contract.** This corrects an earlier assumption in this document:
+`vivi-server` serving OpenAPI reflects that application adding the Micronaut OpenAPI annotation
+processor and a static-resource mapping, not an Apized feature. The Apized cores depend only on
+`swagger-annotations` and annotate generated controllers with operation ids, tags and security —
+they specify no request/response/query schemas and ship no generator. There is no
+`/openapi`, `/swagger.json` or runtime metadata endpoint, and no per-model JSON Schema.
 
-Unresolved before promising full generation: whether the 2.x contract covers generated CRUD routes,
-relations and projections, read/write variants, scoped paths, custom actions and the search
-grammar. Generated field selection must not imply unselected sparse fields exist.
+What exists is therefore inferable but unpublished: `@Apized` carries enabled operations, scopes and
+`maxPageSize`; `BaseModel` declares read-only timestamps plus a JPA `@Version`; validation is
+model-local; serialization filters fields dynamically at runtime. None of it is exposed as a
+versioned artifact, so codegen cannot assume cross-2.x stability.
 
-**Target:** new `@apized/openapi-codegen`, generic OpenAPI core plus Apized extensions. Gate on a
-verified 2.x contract; a 1.1.8-only contract is not enough.
+Two options, in order of cost:
+
+1. **Zero server change:** generate from the consumer's own OpenAPI processor output. This yields
+   types and route signatures, and depends on each application's processor and model annotations.
+   It does **not** yield searchable/sortable field lists, immutable/update semantics, or safe nested
+   query builders.
+2. **Recommended: a compile-time contract artifact emitted by the existing Apized annotation
+   processor** (e.g. `META-INF/apized/contract.json`), independently versioned. The processor already
+   sees operations, scopes, `maxPageSize` and model elements while generating bindings, so it can
+   emit routes, operations, scalar and relation fields with cardinality and federated flags,
+   validation and read/write annotations, standard `BaseModel` fields, and the query grammar — with
+   capabilities stated conservatively: scalar search/sort only, nested search/sort explicitly
+   unsupported, and response-expandable fields listed separately from filterable ones. Golden-file
+   tests at compile time.
+
+**Target:** new `@apized/openapi-codegen` consuming whichever contract exists, generic over OpenAPI
+with conservative Apized extensions. Do not ship a query builder derived from relationship metadata
+alone.
 
 ## 5. Wire-compatibility matrix and test fakes (prerequisite, not a feature)
 
@@ -137,8 +159,13 @@ Rejected by the surveys, or rejected here as wrong to package:
 
 ## Known open items
 
-- Nested search remains unsupported on purpose: the 2.0.6 backend attempts a single relation hop,
-  silently truncates deeper paths, and can drop predicates. This needs a server fix, not client
-  validation loosening. Both apps keep legacy transport for it.
+- Nested search remains unsupported on purpose, and the mechanism is now confirmed in source. Both
+  engines reset every dotted traversal to `root`, perform an `INNER` join, and retain only
+  `split[1]`, so a path deeper than one relationship is silently dropped and may filter the wrong
+  property; an unknown first property silently skips the predicate; nested sorts are passed to the
+  engine without a path resolver; relationship equality has UUID-specific semantics; and
+  `INNER` joins exclude rows with no related record. No source documentation defines the intended
+  semantics. This needs a server fix, not client validation loosening, and generated clients must
+  not emit nested queries from relationship metadata. Both apps keep legacy transport for it.
 - `vivi-server`'s `RecaptchaController.java` appears to contain a hardcoded credential. Raised with
   the repository owner separately; it is not a package concern.
