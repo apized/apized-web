@@ -4,7 +4,7 @@
   "description": "Generates typed TypeScript clients from an Apized contract artifact",
   "repository": {
     "type": "git",
-    "url": "https://github.com/apized/apized-web.git",
+    "url": "git+https://github.com/apized/apized-web.git",
     "directory": "packages/codegen"
   },
   "publishConfig": {
@@ -15,7 +15,7 @@
   "main": "./dist/index.cjs",
   "types": "./dist/index.d.ts",
   "bin": {
-    "apized-codegen": "./dist/cli.js"
+    "apized-codegen": "dist/cli.js"
   },
   "exports": {
     ".": {

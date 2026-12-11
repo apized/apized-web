@@ -1,7 +1,7 @@
 {
   "name": "@apized/client",
   "version": "0.1.4",
-  "repository": { "type": "git", "url": "https://github.com/apized/apized-web.git", "directory": "packages/client" },
+  "repository": { "type": "git", "url": "git+https://github.com/apized/apized-web.git", "directory": "packages/client" },
   "publishConfig": { "access": "public", "registry": "https://registry.npmjs.org" },
   "type": "module",
   "main": "./dist/index.cjs",
