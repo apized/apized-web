@@ -334,6 +334,58 @@ test('a route with no request body keeps the readOnly reading and says so', () =
   );
 });
 
+test('a namespaced schema name yields a usable model name instead of failing', () => {
+  // A real application nests its DTOs, so a schema is named `FinancialDtos.PaymentView`. Failing the
+  // whole document over that made the tool unusable against a live server.
+  const document = {
+    openapi: '3.0.1',
+    info: { title: 'Namespaced', version: '0.0.1' },
+    paths: {
+      '/payments': {
+        get: {
+          parameters: [
+            { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
+            { name: 'pageSize', in: 'query', schema: { type: 'integer', default: 50 } },
+          ],
+          responses: { 200: { content: { 'application/json': { schema: { $ref: '#/components/schemas/FinancialDtos.PaymentViewPage' } } } } },
+        },
+        post: {
+          requestBody: { content: { 'application/json': { schema: { $ref: '#/components/schemas/FinancialDtos.PaymentView' } } } },
+          responses: { 200: { content: { 'application/json': { schema: { $ref: '#/components/schemas/FinancialDtos.PaymentView' } } } } },
+        },
+      },
+      '/payments/{id}': {
+        get: {
+          responses: { 200: { content: { 'application/json': { schema: { $ref: '#/components/schemas/FinancialDtos.PaymentView' } } } } },
+        },
+      },
+    },
+    components: {
+      schemas: {
+        'FinancialDtos.PaymentView': { type: 'object', properties: { id: { type: 'string', format: 'uuid', readOnly: true }, amount: { type: 'number' } } },
+        'FinancialDtos.PaymentViewPage': {
+          type: 'object',
+          properties: {
+            content: { type: 'array', items: { $ref: '#/components/schemas/FinancialDtos.PaymentView' } },
+            page: { type: 'integer' }, pageSize: { type: 'integer' }, total: { type: 'integer' }, totalPages: { type: 'integer' },
+          },
+        },
+      },
+    },
+  };
+
+  const contract = adaptOpenApi(document);
+  const names = contract.models.map(model => model.name);
+  assert.ok(names.includes('PaymentView'), `expected a PaymentView model, got ${names.join(', ')}`);
+  assert.ok(
+    adaptOpenApiDocument(document).notes.some(note => note.includes('namespaced') && note.includes('PaymentView')),
+    'the rename is reported rather than silent',
+  );
+  const generated = generateSourceFromOpenApi(document);
+  assert.match(generated, /export interface PaymentViewResponse/);
+  assert.doesNotMatch(generated, /FinancialDtos/, 'the namespaced name never reaches the output');
+});
+
 test('capabilities are never claimed and no query helper is generated', () => {
   const adapted = contract();
   for (const candidate of adapted.models) {

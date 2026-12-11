@@ -496,12 +496,25 @@ function entityOf(root: JsonObject, schema: JsonObject, location: string): Entit
  * name itself, so a document that already says `ViewingRegistrationResponse` would otherwise generate
  * `ViewingRegistrationResponseResponse`.
  */
-function modelName(name: string, location: string): string {
+/**
+ * Derives a usable model name from a schema name.
+ *
+ * Schema names are not always identifiers: a real application nests DTOs in a namespace, producing
+ * names like `FinancialDtos.PaymentView`. Failing the whole document over that makes the tool useless
+ * against a live server, so the last namespace segment is used and the derivation is reported. A name
+ * that still cannot be an identifier stays a hard failure, because inventing one would hide a broken
+ * document.
+ */
+function modelName(name: string, location: string, notes?: AdapterNote[]): string {
   const trimmed = name.endsWith('Response') && name.length > 'Response'.length ? name.slice(0, -'Response'.length) : name;
-  if (!IDENTIFIER.test(trimmed)) {
+  if (IDENTIFIER.test(trimmed)) return trimmed;
+  const segments = trimmed.split(/[^A-Za-z0-9_$]+/).filter(Boolean);
+  const candidate = segments.length > 0 ? segments[segments.length - 1] : '';
+  if (!IDENTIFIER.test(candidate)) {
     fail(location, `"${trimmed}" is not a TypeScript identifier, so the contract cannot name a model after it`);
   }
-  return trimmed;
+  notes?.push(`${location}: schema name "${trimmed}" is namespaced, so the model is named "${candidate}".`);
+  return candidate;
 }
 
 /** A literal-path route and the item route under it, which together describe one model. */
@@ -1012,7 +1025,7 @@ export function adaptOpenApiDocument(document: unknown): OpenApiAdaptation {
     if (item.has('remove')) operations.push({ kind: 'remove', method: 'DELETE' });
 
     drafts.push({
-      name: modelName(entity.name, source.location),
+      name: modelName(entity.name, source.location, notes),
       path: served,
       scopes,
       operations,
