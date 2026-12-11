@@ -164,13 +164,16 @@ function responseType(field: NormalizedField, models: ReadonlySet<string>): stri
 }
 
 /** Maps a field type to the TypeScript type used in a create or update body. */
-function payloadType(field: NormalizedField): string {
+function payloadType(field: NormalizedField, models: ReadonlySet<string> = new Set()): string {
   const relation = field.relation;
   if (field.type === 'relation' && relation) {
     const target = relation.local ? `${relation.target}Ref` : 'unknown';
     return isToMany(field) ? `Array<${target}>` : target;
   }
-  return scalarType(field);
+  // A collection of related records is written the same way a single relation is: a Ref the caller
+  // may satisfy with an id. Leaving it as an object type told callers nothing about the shape.
+  if (field.type === 'array' && field.itemsRef && models.has(field.itemsRef)) return `Array<${field.itemsRef}Ref>`;
+  return scalarType(field, models);
 }
 
 function scalarType(field: NormalizedField, models: ReadonlySet<string> = new Set()): string {
@@ -203,22 +206,22 @@ function responseProperties(model: NormalizedModel, models: ReadonlySet<string>)
 }
 
 /** Create bodies carry only writable fields, and only the declared ones are required. */
-function createProperties(model: NormalizedModel): string[] {
+function createProperties(model: NormalizedModel, models: ReadonlySet<string>): string[] {
   return model.fields
     .filter(field => field.writable)
-    .map(field => property(field.name, payloadType(field), !field.requiredOnCreate));
+    .map(field => property(field.name, payloadType(field, models), !field.requiredOnCreate));
 }
 
 /**
  * Update bodies carry writable fields plus the version token, which an update has to submit.
  * Every property is optional unless the artifact declares `requiredOnUpdate`.
  */
-function updateProperties(model: NormalizedModel): string[] {
+function updateProperties(model: NormalizedModel, models: ReadonlySet<string>): string[] {
   return model.fields
     .filter(field => field.writable || field.version)
     // The version token is a precondition rather than payload: it stays optional even when the
     // artifact flags it, and a non-writable version still appears here because an update submits it.
-    .map(field => property(field.name, payloadType(field), field.version || !field.requiredOnUpdate));
+    .map(field => property(field.name, payloadType(field, models), field.version || !field.requiredOnUpdate));
 }
 
 function hasOperation(model: NormalizedModel, kind: string): boolean {
@@ -494,7 +497,7 @@ function emitModel(lines: Lines, model: NormalizedModel, contract: NormalizedCon
   // A create or update body only exists when the server exposes that operation: emitting one for a
   // read-only resource would invite a request the server rejects.
   if (hasOperation(model, 'create')) {
-    const create = createProperties(model);
+    const create = createProperties(model, modelNames);
     lines.push(
       `/** The body accepted when creating ${article(model.name)} ${model.name}. */`,
       `export interface ${model.name}Create {`,
@@ -504,7 +507,7 @@ function emitModel(lines: Lines, model: NormalizedModel, contract: NormalizedCon
     );
   }
   if (hasOperation(model, 'update')) {
-    const update = updateProperties(model);
+    const update = updateProperties(model, modelNames);
     lines.push(
       `/**`,
       ` * The body accepted when updating ${article(model.name)} ${model.name}.`,
@@ -529,13 +532,18 @@ function emitModel(lines: Lines, model: NormalizedModel, contract: NormalizedCon
   emitFederatedRelations(lines, model);
   emitResourceDescriptor(lines, model);
 
-  if (targets.has(model.name)) {
+  if (targets.has(model.name) || modelNames.has(model.name) && referencedByArray(contract, model.name)) {
     lines.push(
       `/** How a relation to ${model.name} may be sent on create or update. */`,
       `export type ${model.name}Ref = ${refType(model)};`,
       '',
     );
   }
+}
+
+/** Whether any model holds an array of this model, which makes it writable as a Ref. */
+function referencedByArray(contract: NormalizedContract, name: string): boolean {
+  return contract.models.some(model => model.fields.some(field => field.itemsRef === name));
 }
 
 function emitQueryConstants(lines: Lines, contract: NormalizedContract): void {

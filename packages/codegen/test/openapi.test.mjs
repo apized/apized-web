@@ -401,6 +401,10 @@ test('an array of another model keeps its target instead of degrading to an obje
           ],
           responses: { 200: json({ $ref: ref('Page_User_') }) },
         },
+        post: {
+          requestBody: json({ $ref: ref('User') }),
+          responses: { 200: json({ $ref: ref('User') }) },
+        },
       },
       '/users/{id}': { get: { responses: { 200: json({ $ref: ref('User') }) } } },
       '/roles': {
@@ -426,6 +430,9 @@ test('an array of another model keeps its target instead of degrading to an obje
 
   const generated = generateSourceFromOpenApi(document);
   assert.match(generated, /roles\?: Array<RoleResponse>;/, 'an array of a generated model keeps its target');
+  // The write side has to say something too, or a caller is told nothing about a body it must build.
+  assert.match(generated, /export type RoleRef = RoleResponse \| \{ id: string \};/, 'an array-only target still gets a Ref');
+  assert.match(generated, /roles\?: Array<RoleRef>;/, 'a collection in a create or update body is a Ref array');
   // A nested schema with no route cannot be named, so it must fall back rather than reference a type
   // that is never emitted — the live advert document does exactly this with PublicAdvert.media.
   assert.doesNotMatch(generated, /ResponseResponse/);
