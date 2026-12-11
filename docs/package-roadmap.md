@@ -29,8 +29,11 @@ agree on an error shape:
   `src/api/ApiKeys.ts:8-15` and `src/api/Passkeys.ts:93-100` (~55 lines), consumed by three forms.
 - `vivi-web`: `src/api/Api.ts:39-41,95-146,249-261` (~50 lines across five methods) handling
   Micronaut `{message}` versus Apized `{errors:[{message}]}`.
+- `infinity` (`infinity-v2/web`): `RequestError` plus `errorMessage(status)` in
+  `src/subscription-api.ts:7-15`, with per-operation overrides in `application-api.ts:33-37` and
+  `dashboard-api.ts:39`.
 
-Two apps, two dialects, same bridge. Ship a typed error model: status, structured field errors,
+Three unrelated apps, the same bridge built three times. This is the strongest signal in the estate. Ship a typed error model: status, structured field errors,
 message extraction, and separate transport failures (network, empty body, malformed JSON) that can
 be distinguished without inspecting strings.
 
@@ -122,8 +125,15 @@ partial `PUT` semantics, nested route scoping, and cookie versus bearer credenti
 `vivi-web` has no `src` test files, and `vivi-server`'s mocks are JVM-only and cannot be replaced by
 an npm package.
 
-**Target:** a documented compatibility matrix in this repo, and `@apized/testing` only once real
-duplicated JS fakes exist.
+Duplicated JS fakes now exist, so `@apized/testing` has evidence rather than speculation:
+`infinity-v2/web` drives seven API modules through injected fake transports across seven test files
+(~356 lines), asserting emitted paths and error mapping — for example `organization-api.test.ts:10-29`.
+That app already injects `type Transport = (input, init?) => Promise<Response>`
+(`subscription-api.ts:5`), which is the seam the client's `fetch` option provides. A typed fake,
+fixture builders and a contract-derived wire matrix would replace that boilerplate and is the natural
+home for the version matrix below.
+
+**Target:** a documented compatibility matrix in this repo plus `@apized/testing`.
 
 ## 6. Auth package (single data point — do not ship yet)
 
@@ -246,9 +256,20 @@ generated output is inert at runtime — the types are useful, the descriptors a
 
 ## 10. Sample size: four consumers
 
-The surveys cover `auth-web`, `lass-web`, `landlord-web`, `tenant-web` and `vivi-web`, plus two
-servers. That is a convenience sample, not the estate. Other web surfaces exist and have not been
-checked for Apized consumption, so every priority above is only as good as those five.
+The surveys cover `auth-web`, `lass-web`, `landlord-web`, `tenant-web`, `vivi-web` and
+`infinity-v2/web`, plus two servers. That is still a convenience sample, not the estate.
+
+`infinity-v2/web` is a confirmed sixth consumer and the healthiest of them: seven hand-written API
+modules, a `createXApi(transport = fetch)` seam, cookie auth with `credentials: "same-origin"` and no
+`/tokens` calls, relative paths behind a Vite proxy, `AbortSignal` threaded through every call, and
+real tests. It has no base-URL config, no retry and no caching. Two details worth keeping: it issues
+Micronaut query parameters verbatim (`?page=&pageSize=10&sort=name%3E`), which independently confirms
+the wire format this repo already implements; and its relative paths are exactly the case the
+client's relative `baseUrl` support exists for.
+
+Negative data point, equally useful: the legacy `infinity-web` (Express + gulp) is **not** an Apized
+consumer. Its only matches are an unrelated push-notification key and a generic request header.
+Recording it stops that app being counted as evidence later.
 
 Establish, for each candidate surface, whether it calls an Apized API at all before treating any
 capability as validated. A negative answer is a useful result: it prevents designing packages around
