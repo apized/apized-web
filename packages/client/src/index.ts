@@ -17,6 +17,13 @@ export interface ClientOptions {
   fetch?: typeof fetch;
   credentials?: RequestCredentials;
   headers?: HeadersInit | (() => HeadersInit | Promise<HeadersInit>);
+  /**
+   * Allow dotted search and sort field paths. Off by default because both inspected engines only
+   * resolve one relationship hop and silently drop deeper predicates, so a dotted path can filter
+   * the wrong property rather than failing. Enable only against a server verified to implement
+   * nested queries, such as one whose contract declares `nested: "supported"`.
+   */
+  allowNestedPaths?: boolean;
 }
 
 export class ApiError extends Error {
@@ -45,7 +52,7 @@ function propertyPath(value: string): string {
 
 const searchOperators: readonly string[] = ['=', '!=', '~=', '>', '>=', '<', '<=', '<>', '<!>'];
 
-function query(url: URL, options: ListOptions, list: boolean): void {
+function query(url: URL, options: ListOptions, list: boolean, allowNestedPaths: boolean): void {
   if (options.fields?.length) url.searchParams.set('fields', options.fields.map(selectedField).join(','));
   if (!list) return;
   for (const key of ['page', 'pageSize'] as const) {
@@ -62,12 +69,12 @@ function query(url: URL, options: ListOptions, list: boolean): void {
     // The server splits on commas and identifies operators anywhere in the term.
     if (!value || /[,!=~<>]/.test(value)) throw new TypeError('Search values must be nonempty and cannot contain commas or operator characters');
     const field = propertyPath(term.field);
-    if (field.includes('.')) throw new TypeError('Nested search is not supported until server behavior is verified');
+    if (field.includes('.') && !allowNestedPaths) throw new TypeError('Nested search is not supported until server behavior is verified');
     return `${field}${term.operator}${value}`;
   }).join(','));
   if (options.sort?.length) url.searchParams.set('sort', options.sort.map(term => {
     const field = propertyPath(term.field);
-    if (field.includes('.')) throw new TypeError('Nested sorting is not portable across Apized engines');
+    if (field.includes('.') && !allowNestedPaths) throw new TypeError('Nested sorting is not portable across Apized engines');
     if (term.direction !== 'asc' && term.direction !== 'desc') throw new TypeError('Invalid sort direction');
     return `${field}${term.direction === 'asc' ? '>' : '<'}`;
   }).join(','));
@@ -119,7 +126,7 @@ export function createClient(config: ClientOptions) {
         if (!id || id === '.' || id === '..') throw new TypeError('Invalid resource id');
         url.pathname += `/${encodeURIComponent(id)}`;
       }
-      query(url, options, list);
+      query(url, options, list, config.allowNestedPaths === true);
       if (params) for (const [key, value] of Object.entries(params)) {
         for (const item of Array.isArray(value) ? value : [value]) {
           if (!['string', 'number', 'boolean'].includes(typeof item) || (typeof item === 'number' && !Number.isFinite(item))) throw new TypeError('Invalid query value');
