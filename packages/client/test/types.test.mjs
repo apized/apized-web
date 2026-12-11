@@ -64,6 +64,15 @@ test('real generated output is accepted without a cast, restrictions included', 
   assert.equal(result.stdout.trim(), '', 'no compiler diagnostics are expected');
 });
 
+test('output generated from the live OpenAPI snapshot is accepted without a cast', () => {
+  // The contract path is proved by `codegen-output.ts`; this proves the OpenAPI path, which is what an
+  // application actually uses. Its suppressions are genuine or the compiler reports an unused one.
+  const result = typecheck(join(fixtures, 'codegen-live.ts'));
+  assert.equal(result.error, undefined, result.error?.message);
+  assert.equal(result.status, 0, `expected live-snapshot descriptors to be consumable:\n${result.stdout}${result.stderr}`);
+  assert.equal(result.stdout.trim(), '', 'no compiler diagnostics are expected');
+});
+
 test('a suppression on a line that compiles is refused, so the assertions above are not vacuous', () => {
   const result = typecheck(join(fixtures, 'consumer.bogus.ts'));
   assert.notEqual(result.status, 0, 'a bogus suppression must fail the build; the typecheck harness is not asserting anything');
