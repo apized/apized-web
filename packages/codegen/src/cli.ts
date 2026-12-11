@@ -59,7 +59,14 @@ const SWAGGER_BOOTSTRAP = /["']([^"']*swagger\/[^"']+\.ya?ml)["']/i;
  * file path. Following that indirection once here keeps it out of four scripts.
  */
 async function fetchDocument(url: string, io: RunIo): Promise<string> {
-  const first = await fetch(url);
+  let first = await fetch(url);
+  // A server root usually serves no Swagger bootstrap, only its /swagger-ui/ path does. The help text
+  // promises both work, so try the well-known path instead of failing on the 404.
+  if (!first.ok && new URL(url).pathname.replace(/\/+$/, '') === '') {
+    const fallback = new URL('swagger-ui/', url).toString();
+    io.err(`${url} returned ${first.status}; trying ${fallback}\n`);
+    first = await fetch(fallback);
+  }
   if (!first.ok) throw new Error(`${url} returned ${first.status} ${first.statusText}`);
   const text = await first.text();
   const looksLikeHtml = /^\s*<(!doctype|html)/i.test(text) || (first.headers.get('content-type') ?? '').includes('text/html');

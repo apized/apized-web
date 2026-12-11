@@ -89,8 +89,13 @@ const ui = `<!doctype html><html><body><script>
   window.url = contextPath + '/swagger/live-api.yml';
 </script></body></html>`;
 
-async function serve() {
+async function serve({ rootFails = false } = {}) {
   const server = createServer((request, response) => {
+    if (rootFails && (request.url === '/' || request.url === '')) {
+      response.writeHead(404);
+      response.end('no bootstrap at the root');
+      return;
+    }
     if (request.url?.startsWith('/swagger-ui')) {
       response.writeHead(200, { 'content-type': 'text/html' });
       response.end(ui);
@@ -130,6 +135,23 @@ test('--url follows the Swagger UI bootstrap and --check detects drift', async (
     assert.equal(drifted.status, 1, 'drift must fail the check');
     assert.match(drifted.stderr, /is out of date/);
     assert.equal(readFileSync(target, 'utf8').includes('// drift'), true, '--check must not write');
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
+test('a bare server root falls back to /swagger-ui/ instead of failing on its 404', async () => {
+  // The help text promises "a server root or its /swagger-ui/", so the root has to work even when it
+  // serves no bootstrap itself.
+  const { server, origin } = await serve({ rootFails: true });
+  const directory = mkdtempSync(join(tmpdir(), 'apized-codegen-root-'));
+  const target = join(directory, 'root.generated.ts');
+  try {
+    const result = await runCli(['--url', origin, '--out', target]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stderr, /trying .*swagger-ui/);
+    assert.match(readFileSync(target, 'utf8'), /export const thingResource/);
   } finally {
     rmSync(directory, { recursive: true, force: true });
     await new Promise(resolve => server.close(resolve));

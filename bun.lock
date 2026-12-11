@@ -11,11 +11,11 @@
     },
     "packages/client": {
       "name": "@apized/client",
-      "version": "0.1.11",
+      "version": "0.1.12",
     },
     "packages/codegen": {
       "name": "@apized/codegen",
-      "version": "0.1.11",
+      "version": "0.1.12",
       "bin": {
         "apized-codegen": "dist/cli.js",
       },
@@ -27,30 +27,30 @@
     },
     "packages/react": {
       "name": "@apized/react",
-      "version": "0.1.11",
+      "version": "0.1.12",
       "devDependencies": {
-        "@apized/client": "0.1.11",
+        "@apized/client": "0.1.12",
         "@tanstack/react-query": "^5.0.0",
         "@types/react": "^18.3.0",
         "react": "^18.3.1",
         "react-test-renderer": "^18.3.1",
       },
       "peerDependencies": {
-        "@apized/client": "0.1.11",
+        "@apized/client": "0.1.12",
         "@tanstack/react-query": "^5.0.0",
         "react": "^18.0.0 || ^19.0.0",
       },
     },
     "packages/testing": {
       "name": "@apized/testing",
-      "version": "0.1.11",
+      "version": "0.1.12",
       "devDependencies": {
-        "@apized/client": "0.1.11",
+        "@apized/client": "0.1.12",
         "@types/node": "^22.10.2",
         "typescript": "^5.6.3",
       },
       "peerDependencies": {
-        "@apized/client": "0.1.11",
+        "@apized/client": "0.1.12",
       },
     },
   },
