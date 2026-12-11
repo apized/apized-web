@@ -10,13 +10,14 @@
     "patch": "node scripts/release.mjs patch",
     "minor": "node scripts/release.mjs minor",
     "major": "node scripts/release.mjs major",
-    "build": "bun run --filter '@apized/*' build",
-    "test": "bun run --filter '@apized/*' test",
+    "build": "bun run --filter @apized/client build && bun run --filter @apized/react build && bun run --filter @apized/codegen build",
+    "test": "bun run --filter @apized/client test && bun run --filter @apized/react test && bun run --filter @apized/codegen test",
     "test:release": "node tests/release/cli.mjs",
     "test:package": "node tests/packaging/smoke.mjs",
     "test:cra": "node tests/packaging/cra-smoke.mjs",
     "test:vite": "node tests/vite/smoke.mjs",
-    "test:react19": "node tests/react19/smoke.mjs"
+    "test:react19": "node tests/react19/smoke.mjs",
+    "test:workspace": "node --test tests/packaging/workspace-scripts.mjs"
   },
   "devDependencies": {
     "release": "6.3.1",

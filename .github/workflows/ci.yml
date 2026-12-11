@@ -26,6 +26,7 @@ jobs:
         with:
           bun-version: '1.3.11'
       - run: bun install --frozen-lockfile
+      - run: bun run test:workspace
       - run: bun run test
       - run: bun run test:package
       - run: bun run test:release
