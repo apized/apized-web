@@ -272,7 +272,7 @@
       "controller": false,
       "operations": [],
       "scopes": [],
-      "maxPageSize": 25,
+      "maxPageSize": 75,
       "fields": [
         {
           "name": "id",

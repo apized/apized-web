@@ -65,17 +65,10 @@ function escapeCharacterClass(characters: string): string {
 }
 
 /**
- * Characters that terminate or confuse a search term.
- *
- * There is deliberately no `valuePattern` in the artifact: the parser finds an operator anywhere in
- * a term and splits on the separator, so the only reliable rule is "no separator, no operator
- * character". This derives that set from the grammar instead of hard-coding it.
- */
-/**
  * The regular expression the generated guards validate a property path segment with.
  *
- * Emitted as a module constant so every helper applies the same rule the emitted types promise:
- * identifiers only, so empty segments, leading dots and trailing dots are all rejected.
+ * Emitted as a module constant so every helper applies one rule, and so malformed segments that a
+ * template literal type cannot describe (empty, stray dots, wildcards) are rejected at runtime.
  */
 const PROPERTY_SEGMENT = '/^[A-Za-z_$][A-Za-z0-9_$]*$/';
 
@@ -83,6 +76,29 @@ function needsPropertySegment(query: NormalizedQuery): boolean {
   return (query.search?.nested ?? false) || (query.sort?.nested ?? false) || (query.fields?.nested ?? false);
 }
 
+/**
+ * Neutralises a contract value before it is interpolated into a generated comment.
+ *
+ * Contract strings reach `/** ... *\/` doc comments, so a value containing a comment terminator
+ * would close the comment and turn the rest of the value into code. Validation restricts the values
+ * that reach comment positions; this is the second layer, and it holds even when a caller hands
+ * `generate` a contract that never went through validation.
+ */
+function commentSafe(value: string): string {
+  return value
+    .replace(/\*\//g, '*\\/')
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Characters that terminate or confuse a search term.
+ *
+ * There is deliberately no `valuePattern` in the artifact: the parser finds an operator anywhere in
+ * a term and splits on the separator, so the only reliable rule is "no separator, no operator
+ * character". This derives that set from the grammar instead of hard-coding it.
+ */
 function searchUnsafeCharacters(query: NormalizedQuery): string {
   const characters = new Set<string>();
   if (query.search) {
@@ -120,6 +136,16 @@ function selectableFields(model: NormalizedModel): NormalizedField[] {
   // A selectable property is one that appears in the response; a relation additionally has to be
   // marked expandable. Nothing here implies filterability.
   return model.fields.filter(field => field.readable && (field.type !== 'relation' || field.expandable));
+}
+
+/** Fields that may be the first segment of a nested path. Only a relation is a traversal head. */
+function relationFields(model: NormalizedModel): NormalizedField[] {
+  return model.fields.filter(field => field.relation !== undefined);
+}
+
+/** Fields a `field.*` selection wildcard may be written for. */
+function expandableFields(model: NormalizedModel): NormalizedField[] {
+  return model.fields.filter(field => field.readable && field.expandable);
 }
 
 function isToMany(field: NormalizedField): boolean {
@@ -185,7 +211,9 @@ function createProperties(model: NormalizedModel): string[] {
 function updateProperties(model: NormalizedModel): string[] {
   return model.fields
     .filter(field => field.writable || field.version)
-    .map(field => property(field.name, payloadType(field), !field.requiredOnUpdate));
+    // The version token is a precondition rather than payload: it stays optional even when the
+    // artifact flags it, and a non-writable version still appears here because an update submits it.
+    .map(field => property(field.name, payloadType(field), field.version || !field.requiredOnUpdate));
 }
 
 function hasOperation(model: NormalizedModel, kind: string): boolean {
@@ -245,10 +273,10 @@ function emitFederatedRelations(lines: Lines, model: NormalizedModel): void {
   lines.push(`] as const;`, '');
 }
 
-function emitNestedFieldName(lines: Lines, model: NormalizedModel): void {
+function emitRelationFieldName(lines: Lines, model: NormalizedModel): void {
   lines.push(
-    `/** Every property name ${model.name} describes on the wire, usable as the head of a nested path. */`,
-    `export type ${model.name}FieldName = ${list(model.fields.map(field => field.name))};`,
+    `/** Field names ${model.name} can traverse in a nested path. Only a relation is a traversal head. */`,
+    `export type ${model.name}RelationField = ${list(relationFields(model).map(field => field.name))};`,
     '',
   );
 }
@@ -260,14 +288,17 @@ function emitSearch(lines: Lines, model: NormalizedModel, query: NormalizedQuery
   if (fields.length === 0) return;
 
   const names = fields.map(field => field.name);
-  const pathHeads = model.fields.map(field => field.name);
-  const nested = search.nested ? ` | \`\${${model.name}FieldName}.\${string}\`` : '';
+  // A scalar is never a traversal head, so only relation fields widen the type.
+  const heads = relationFields(model).map(field => field.name);
+  const nestedLanguage = search.nested && heads.length > 0;
+  const nested = nestedLanguage ? ` | \`\${${model.name}RelationField}.\${string}\`` : '';
   const unsafe = searchUnsafeCharacters(query);
   const prefix = model.name;
   const fn = camelCase(model.name);
+  const param = commentSafe(search.param);
 
   lines.push(
-    `/** Property paths the server accepts in the \`${search.param}\` parameter for ${model.name}. */`,
+    `/** Property paths the server accepts in the \`${param}\` parameter for ${model.name}. */`,
     `export type ${prefix}SearchField = ${list(names)}${nested};`,
     `export interface ${prefix}SearchTerm {`,
     `  readonly field: ${prefix}SearchField;`,
@@ -276,23 +307,29 @@ function emitSearch(lines: Lines, model: NormalizedModel, query: NormalizedQuery
     `}`,
     `/**`,
     ` * Builds search terms for ${model.name}, rejecting anything the contract does not allow.`,
-    search.nested
-      ? ` * Nested paths are accepted here, exactly as the type states: a declared field name followed by`
+    nestedLanguage
+      ? ` * A nested path starts at a relation field. The type admits any string after the dot, and the`
       : ` * Nested paths are not representable: the contract declares query.search.nested "unsupported".`,
-    search.nested
-      ? ` * one or more identifier segments. Anything else, including empty segments, is refused.`
+    nestedLanguage
+      ? ` * guard additionally rejects malformed segments, so a value can typecheck and still be refused.`
       : ` * The guard accepts only the flat declared field names, matching the type.`,
+    ...(nestedLanguage
+      ? [
+          ` * @apized/client refuses dotted search paths unless nested paths are enabled for that grammar:`,
+          ` * pass \`nestedPaths: { search: true }\` to the client, or to a single list call.`,
+        ]
+      : []),
     ` */`,
     `export function ${fn}Search(...terms: ${prefix}SearchTerm[]): ${prefix}SearchTerm[] {`,
     `  const fields: readonly string[] = [${names.map(quote).join(', ')}];`,
-    ...(search.nested ? [`  const pathHeads: readonly string[] = [${pathHeads.map(quote).join(', ')}];`] : []),
+    ...(nestedLanguage ? [`  const heads: readonly string[] = [${heads.map(quote).join(', ')}];`] : []),
     `  const unsafe = new RegExp(${quote(`[${escapeCharacterClass(unsafe)}]`)});`,
     `  return terms.map(term => {`,
-    ...(search.nested
+    ...(nestedLanguage
       ? [
           `    const path = String(term.field).split('.');`,
           `    if (!path.every(segment => propertySegment.test(segment))) throw new TypeError(\`Invalid search path for ${model.name}: \${String(term.field)}\`);`,
-          `    if (path.length === 1 ? !fields.includes(path[0]) : !pathHeads.includes(path[0])) throw new TypeError(\`Unsupported search field for ${model.name}: \${String(term.field)}\`);`,
+          `    if (path.length === 1 ? !fields.includes(path[0]) : !heads.includes(path[0])) throw new TypeError(\`Unsupported search field for ${model.name}: \${String(term.field)}\`);`,
         ]
       : [`    if (!fields.includes(term.field)) throw new TypeError(\`Unsupported search field for ${model.name}: \${String(term.field)}\`);`]),
     `    if (!searchOperators.includes(term.operator)) throw new TypeError(\`Unsupported search operator: \${String(term.operator)}\`);`,
@@ -314,36 +351,47 @@ function emitSort(lines: Lines, model: NormalizedModel, query: NormalizedQuery):
   if (fields.length === 0) return;
 
   const names = fields.map(field => field.name);
-  const pathHeads = model.fields.map(field => field.name);
-  const nested = sort.nested ? ` | \`\${${model.name}FieldName}.\${string}\`` : '';
+  // A scalar is never a traversal head, so only relation fields widen the type.
+  const heads = relationFields(model).map(field => field.name);
+  const nestedLanguage = sort.nested && heads.length > 0;
+  const nested = nestedLanguage ? ` | \`\${${model.name}RelationField}.\${string}\`` : '';
   const prefix = model.name;
   const fn = camelCase(model.name);
+  const param = commentSafe(sort.param);
+  const ascending = commentSafe(sort.ascending);
+  const descending = commentSafe(sort.descending);
 
   lines.push(
-    `/** Property paths the server accepts in the \`${sort.param}\` parameter for ${model.name}. */`,
+    `/** Property paths the server accepts in the \`${param}\` parameter for ${model.name}. */`,
     `export type ${prefix}SortField = ${list(names)}${nested};`,
     `export interface ${prefix}SortTerm {`,
     `  readonly field: ${prefix}SortField;`,
     `  readonly direction: 'asc' | 'desc';`,
     `}`,
     `/**`,
-    ` * Builds sort terms for ${model.name}. \`asc\` maps to \`${sort.ascending}\` and \`desc\` to \`${sort.descending}\` on the wire.`,
-    sort.nested
-      ? ` * Nested paths are accepted here, exactly as the type states: a declared field name followed by`
+    ` * Builds sort terms for ${model.name}. \`asc\` maps to \`${ascending}\` and \`desc\` to \`${descending}\` on the wire.`,
+    nestedLanguage
+      ? ` * A nested path starts at a relation field. The type admits any string after the dot, and the`
       : ` * Nested paths are not representable: the contract declares query.sort.nested "unsupported".`,
-    sort.nested
-      ? ` * one or more identifier segments. Anything else, including empty segments, is refused.`
+    nestedLanguage
+      ? ` * guard additionally rejects malformed segments, so a value can typecheck and still be refused.`
       : ` * The guard accepts only the flat declared field names, matching the type.`,
+    ...(nestedLanguage
+      ? [
+          ` * @apized/client refuses dotted sort paths unless nested paths are enabled for that grammar:`,
+          ` * pass \`nestedPaths: { sort: true }\` to the client, or to a single list call.`,
+        ]
+      : []),
     ` */`,
     `export function ${fn}Sort(...terms: ${prefix}SortTerm[]): ${prefix}SortTerm[] {`,
     `  const fields: readonly string[] = [${names.map(quote).join(', ')}];`,
-    ...(sort.nested ? [`  const pathHeads: readonly string[] = [${pathHeads.map(quote).join(', ')}];`] : []),
+    ...(nestedLanguage ? [`  const heads: readonly string[] = [${heads.map(quote).join(', ')}];`] : []),
     `  return terms.map(term => {`,
-    ...(sort.nested
+    ...(nestedLanguage
       ? [
           `    const path = String(term.field).split('.');`,
           `    if (!path.every(segment => propertySegment.test(segment))) throw new TypeError(\`Invalid sort path for ${model.name}: \${String(term.field)}\`);`,
-          `    if (path.length === 1 ? !fields.includes(path[0]) : !pathHeads.includes(path[0])) throw new TypeError(\`Unsupported sort field for ${model.name}: \${String(term.field)}\`);`,
+          `    if (path.length === 1 ? !fields.includes(path[0]) : !heads.includes(path[0])) throw new TypeError(\`Unsupported sort field for ${model.name}: \${String(term.field)}\`);`,
         ]
       : [`    if (!fields.includes(term.field)) throw new TypeError(\`Unsupported sort field for ${model.name}: \${String(term.field)}\`);`]),
     `    if (term.direction !== 'asc' && term.direction !== 'desc') throw new TypeError(\`Unsupported sort direction for ${model.name}: \${String(term.direction)}\`);`,
@@ -360,24 +408,28 @@ function emitSelect(lines: Lines, model: NormalizedModel, query: NormalizedQuery
   const fields = selectableFields(model);
   if (fields.length === 0) return;
   const names = fields.map(field => field.name);
+  // A wildcard selects everything below an expandable field; no other field can carry one.
+  const wildcards = expandableFields(model).map(field => field.name);
+  const nested = selection.nested && wildcards.length > 0 ? wildcards.map(name => ` | '${name}.*'`).join('') : '';
   const prefix = model.name;
   const fn = camelCase(model.name);
-  const nested = selection.nested ? names.map(name => ` | '${name}.*'`).join('') : '';
+  const param = commentSafe(selection.param);
 
   lines.push(
-    `/** Selections the server accepts in the \`${selection.param}\` parameter for ${model.name}. */`,
+    `/** Selections the server accepts in the \`${param}\` parameter for ${model.name}. */`,
     `export type ${prefix}Selectable = ${list(names)} | '*'${nested};`,
   );
   if (selection.nested) {
     lines.push(
       `/**`,
-      ` * Serializes a \`${selection.param}\` selection for ${model.name}.`,
-      ` * Nested selection is accepted here, exactly as the type states: a selectable field name, or a`,
-      ` * selectable field name followed by a single wildcard segment.`,
+      ` * Serializes a \`${param}\` selection for ${model.name}.`,
+      ` * A wildcard is expressible only for an expandable field. The guard additionally rejects`,
+      ` * malformed segments, so a value can typecheck and still be refused.`,
       ` */`,
       `export function ${fn}Select(...fields: ${prefix}Selectable[]): string {`,
       `  if (fields.length === 0) throw new TypeError('Select at least one field for ${model.name}');`,
       `  const selectable: readonly string[] = [${names.map(quote).join(', ')}];`,
+      `  const wildcards: readonly string[] = [${wildcards.map(quote).join(', ')}];`,
       `  for (const field of fields) {`,
       `    const path = String(field).split('.');`,
       `    if (path[0] === '*') {`,
@@ -386,7 +438,7 @@ function emitSelect(lines: Lines, model: NormalizedModel, query: NormalizedQuery
       `    }`,
       `    if (!path.every(segment => propertySegment.test(segment) || segment === '*')) throw new TypeError(\`Invalid selection path for ${model.name}: \${String(field)}\`);`,
       `    if (!selectable.includes(path[0])) throw new TypeError(\`Unsupported selection for ${model.name}: \${String(field)}\`);`,
-      `    if (path.length > 1 && (path.length !== 2 || path[1] !== '*')) throw new TypeError(\`Unsupported nested selection for ${model.name}: \${String(field)}\`);`,
+      `    if (path.length > 1 && (path.length !== 2 || path[1] !== '*' || !wildcards.includes(path[0]))) throw new TypeError(\`Unsupported nested selection for ${model.name}: \${String(field)}\`);`,
       `  }`,
       `  return fields.join(fieldSeparator);`,
       `}`,
@@ -395,7 +447,7 @@ function emitSelect(lines: Lines, model: NormalizedModel, query: NormalizedQuery
   } else {
     lines.push(
       `/**`,
-      ` * Serializes a \`${selection.param}\` selection for ${model.name}.`,
+      ` * Serializes a \`${param}\` selection for ${model.name}.`,
       ` * Nested selection is not representable: the contract declares query.fields.nested "unsupported".`,
       ` */`,
       `export function ${fn}Select(...fields: ${prefix}Selectable[]): string {`,
@@ -413,7 +465,7 @@ function emitSelect(lines: Lines, model: NormalizedModel, query: NormalizedQuery
 
 function emitModel(lines: Lines, model: NormalizedModel, contract: NormalizedContract, targets: ReadonlySet<string>): void {
   const query = contract.query;
-  lines.push(`// ${model.name} (${model.path})`, '');
+  lines.push(`// ${model.name} (${commentSafe(model.path)})`, '');
 
   const response = responseProperties(model);
   lines.push(
@@ -456,7 +508,9 @@ function emitModel(lines: Lines, model: NormalizedModel, contract: NormalizedCon
 
   emitOperationKind(lines, model);
 
-  if ((query.search?.nested ?? false) || (query.sort?.nested ?? false)) emitNestedFieldName(lines, model);
+  const needsRelations = ((query.search?.nested ?? false) && searchableFields(model).length > 0)
+    || ((query.sort?.nested ?? false) && sortableFields(model).length > 0);
+  if (needsRelations && relationFields(model).length > 0) emitRelationFieldName(lines, model);
 
   emitSearch(lines, model, query);
   emitSort(lines, model, query);
@@ -529,42 +583,14 @@ function emitQueryConstants(lines: Lines, contract: NormalizedContract): void {
 function emitErrorTypes(lines: Lines, contract: NormalizedContract): void {
   const errors = contract.errors;
   if (!errors) return;
-
-  if (errors.shape === 'apized') {
-    lines.push(
-      `/** A field-scoped error, as the Apized error shape reports it. */`,
-      `export interface ApizedFieldError {`,
-      `  message: string;`,
-      `  field?: string;`,
-      `  [property: string]: unknown;`,
-      `}`,
-      `export interface ApizedErrorBody {`,
-      `  errors: ApizedFieldError[];`,
-      `  [property: string]: unknown;`,
-      `}`,
-      `export type ErrorBody = ApizedErrorBody;`,
-      `export const errorShape = 'apized' as const;`,
-      '',
-    );
-    return;
-  }
-  if (errors.shape === 'micronaut') {
-    lines.push(
-      `export interface MicronautErrorBody {`,
-      `  message: string;`,
-      `  [property: string]: unknown;`,
-      `}`,
-      `export type ErrorBody = MicronautErrorBody;`,
-      `export const errorShape = 'micronaut' as const;`,
-      '',
-    );
-    return;
-  }
+  // The value is documentation only: field names are not defined by this contract, so an emitted
+  // interface would be invented and consumers would start parsing it.
   lines.push(
     `/**`,
-    ` * The artifact declares its error shape ${quote(errors.shape)}.`,
-    ` * Do not parse errors from this value: v1 leaves the effective shape unspecified because the`,
-    ` * processor cannot see application exception mapping, filters or proxies.`,
+    ` * The artifact declares its error shape '${commentSafe(errors.shape)}'.`,
+    ` * Recorded only: v1 leaves the effective shape unspecified and no error body is generated, because`,
+    ` * the processor cannot see application exception mapping, filters or proxies. Do not parse errors`,
+    ` * from this value.`,
     ` */`,
     `export const errorShape = ${quote(errors.shape)} as const;`,
     '',
@@ -599,22 +625,23 @@ function emitPagingGuards(lines: Lines, contract: NormalizedContract): void {
 
 function emitAggregates(lines: Lines, contract: NormalizedContract): void {
   const models = contract.models;
+  const typeOf = (model: NormalizedModel) => {
+    // `never` states that the operation does not exist, instead of pretending an empty body works.
+    const create = hasOperation(model, 'create') ? `${model.name}Create` : 'never';
+    const update = hasOperation(model, 'update') ? `${model.name}Update` : 'never';
+    return `  ${model.name}: { response: ${model.name}Response; create: ${create}; update: ${update} };`;
+  };
   lines.push(
     `/** Every model in the contract, keyed by name. */`,
-    `export const resources = {`,
-    ...models.map(model => `  ${model.name}: ${camelCase(model.name)}Resource,`),
-    `} as const;`,
+    ...(models.length === 0
+      ? [`export const resources = {} as const;`]
+      : [`export const resources = {`, ...models.map(model => `  ${model.name}: ${camelCase(model.name)}Resource,`), `} as const;`]),
     '',
     `export type ResourceName = keyof typeof resources;`,
     '',
-    `export type ModelTypes = {`,
-    ...models.map((model) => {
-      // `never` states that the operation does not exist, instead of pretending an empty body works.
-      const create = hasOperation(model, 'create') ? `${model.name}Create` : 'never';
-      const update = hasOperation(model, 'update') ? `${model.name}Update` : 'never';
-      return `  ${model.name}: { response: ${model.name}Response; create: ${create}; update: ${update} };`;
-    }),
-    `};`,
+    ...(models.length === 0
+      ? [`export type ModelTypes = {};`]
+      : [`export type ModelTypes = {`, ...models.map(typeOf), `};`]),
     '',
     `export type ResponseOf<Name extends ResourceName> = ModelTypes[Name]['response'];`,
     `export type CreateOf<Name extends ResourceName> = ModelTypes[Name]['create'];`,
@@ -640,8 +667,8 @@ function assertNoCollisions(contract: NormalizedContract): void {
   const globals = [
     'ResourceOperationKind', 'ResourceRoute', 'ResourceDescriptor', 'resources', 'ResourceName',
     'ModelTypes', 'ResponseOf', 'CreateOf', 'UpdateOf', 'checkPage', 'checkPageSize',
-    'contractVersion', 'contractMajor', 'sourceApizedVersion', 'sourceEngine', 'ErrorBody',
-    'errorShape', 'ApizedErrorBody', 'ApizedFieldError', 'MicronautErrorBody', 'searchParam',
+    'contractVersion', 'contractMajor', 'sourceApizedVersion', 'sourceEngine', 'errorShape',
+    'searchParam',
     'searchSeparator', 'searchOperators', 'SearchOperator', 'searchUnsafeCharacters', 'sortParam',
     'sortSeparator', 'sortAscendingMarker', 'sortDescendingMarker', 'fieldSelectionParam',
     'fieldSeparator', 'propertySegment', 'pageParam', 'pageSizeParam', 'pageIndexBase', 'defaultPageSize',
@@ -675,7 +702,7 @@ export function generate(contract: NormalizedContract): string {
   const targets = localRelationTargets(contract.models);
 
   lines.push(
-    `// Generated by @apized/codegen from an Apized contract artifact (contractVersion ${quote(contract.contractVersion)}).`,
+    `// Generated by @apized/codegen from an Apized contract artifact (contractVersion '${commentSafe(contract.contractVersion)}').`,
     `// Do not edit: regenerate with \`apized-codegen --contract <contract.json> --out <this file>\`.`,
     '',
     `/** The contract version this file was generated from. */`,

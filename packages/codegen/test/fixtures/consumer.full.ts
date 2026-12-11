@@ -96,6 +96,13 @@ employeeSearch({ field: 'name', operator: '~', value: 'Ada' });
 // @ts-expect-error non-expandable relations are not selectable.
 employeeSelect('skills.*');
 
+// A wildcard is only expressible for an expandable field, never for a scalar.
+// @ts-expect-error `salary` is not expandable.
+employeeSelect('salary.*');
+
+// @ts-expect-error `metadata` is not expandable.
+employeeSelect('metadata.*');
+
 // --- Resource descriptors carry what @apized/client needs at runtime. ---
 
 const path: 'organizations/[organization]/employees' = employeeResource.path;

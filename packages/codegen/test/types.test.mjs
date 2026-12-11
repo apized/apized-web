@@ -44,7 +44,7 @@ function typecheck(...files) {
 }
 
 test('each generated fixture compiles on its own', () => {
-  for (const name of ['minimal', 'full', 'nested']) {
+  for (const name of ['minimal', 'full', 'nested', 'empty']) {
     typecheck(join(fixtures, `${name}.generated.ts`));
   }
 });

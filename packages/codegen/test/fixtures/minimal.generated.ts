@@ -46,8 +46,9 @@ export const maxPageSize = 100 as const;
 
 /**
  * The artifact declares its error shape 'unspecified'.
- * Do not parse errors from this value: v1 leaves the effective shape unspecified because the
- * processor cannot see application exception mapping, filters or proxies.
+ * Recorded only: v1 leaves the effective shape unspecified and no error body is generated, because
+ * the processor cannot see application exception mapping, filters or proxies. Do not parse errors
+ * from this value.
  */
 export const errorShape = 'unspecified' as const;
 
@@ -137,7 +138,7 @@ export const noteResource = {
     { kind: 'update', method: 'PUT' },
   ],
   scopes: [],
-  maxPageSize: 25,
+  maxPageSize: 60,
 } as const satisfies ResourceDescriptor;
 
 /** Every model in the contract, keyed by name. */

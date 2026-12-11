@@ -24,7 +24,7 @@ function compileToEsm() {
     throw new Error(`Cannot resolve typescript/bin/tsc, so the generated helpers cannot be executed: ${cause.message}`);
   }
   const outDir = mkdtempSync(join(tmpdir(), 'apized-codegen-runtime-'));
-  const files = ['minimal', 'full', 'nested'].map(name => join(fixtures, `${name}.generated.ts`));
+  const files = ['minimal', 'full', 'nested', 'empty'].map(name => join(fixtures, `${name}.generated.ts`));
   const result = spawnSync(
     process.execPath,
     [
@@ -53,6 +53,7 @@ const load = async name => import(pathToFileURL(join(outDir, `${name}.generated.
 const nested = await load('nested');
 const full = await load('full');
 const minimal = await load('minimal');
+const empty = await load('empty');
 
 /** Asserts that the call throws a TypeError, and returns the message for inspection. */
 function rejects(run, pattern) {
@@ -106,6 +107,14 @@ test('nested paths reject empty segments, stray dots and unknown heads', () => {
   // A flat path must still be a searchable/sortable field, not merely declared.
   rejects(() => nested.ticketSearch({ field: 'assignee', operator: '=', value: 'x' }), /Unsupported search field for Ticket/);
   rejects(() => nested.ticketSort({ field: 'version', direction: 'asc' }), /Unsupported sort field for Ticket/);
+
+  // A scalar is never a traversal head, so its sub-paths are refused as well as untyped.
+  rejects(() => nested.ticketSearch({ field: 'subject.first', operator: '=', value: 'x' }), /Unsupported search field for Ticket/);
+  rejects(() => nested.ticketSort({ field: 'subject.first', direction: 'asc' }), /Unsupported sort field for Ticket/);
+
+  // Person declares no relation, so no nested path exists for it at all.
+  rejects(() => nested.personSearch({ field: 'id.name', operator: '=', value: 'x' }), /Unsupported search field for Person/);
+  rejects(() => nested.personSort({ field: 'id.email', direction: 'asc' }), /Unsupported sort field for Person/);
 });
 
 test('nested selection accepts exactly field, field.* and the wildcard', () => {
@@ -117,6 +126,8 @@ test('nested selection accepts exactly field, field.* and the wildcard', () => {
   for (const field of ['assignee.email', 'assignee.', '.assignee', 'assignee..id', '*.*', 'unknown', 'unknown.*']) {
     rejects(() => nested.ticketSelect(field), /selection .*for Ticket/);
   }
+  // A wildcard is only expressible for an expandable field: `subject` is a scalar.
+  rejects(() => nested.ticketSelect('subject.*'), /Unsupported nested selection for Ticket/);
   rejects(() => nested.ticketSelect(), /Select at least one field for Ticket/);
 });
 
@@ -138,6 +149,9 @@ test('flat selection refuses nesting, and only offers selectable properties', ()
   assert.equal(full.employeeSelect('*'), '*');
   rejects(() => full.employeeSelect('skills.*'), /selection .*for Employee/);
   rejects(() => full.employeeSelect('name.first'), /selection .*for Employee/);
+  rejects(() => full.employeeSelect('salary.*'), /Unsupported nested selection for Employee/);
+  rejects(() => full.employeeSelect('metadata.*'), /Unsupported nested selection for Employee/);
+  assert.equal(full.employeeSelect('manager.*', 'organization.*'), 'manager.*,organization.*');
 });
 
 test('search values are rejected on the characters the grammar cannot carry', () => {
@@ -164,6 +178,14 @@ test('paging helpers refuse page 0 and honour the per-resource maximum', () => {
   assert.throws(() => full.checkPageSize(full.resources.Employee, 0), RangeError);
   assert.equal(full.pageIndexBase, 1);
   assert.equal(full.defaultPageSize, 50);
+});
+
+test('a contract with no models still yields a usable module', () => {
+  assert.deepEqual(empty.resources, {});
+  assert.equal(empty.resourceName, undefined);
+  assert.equal(empty.errorShape, 'unspecified');
+  assert.equal(empty.checkPage(1), 1);
+  assert.throws(() => empty.checkPage(0), RangeError);
 });
 
 test('resource descriptors carry the served path, routes and scopes', () => {

@@ -63,7 +63,7 @@
         }
       ],
       "scopes": [],
-      "maxPageSize": 25,
+      "maxPageSize": 60,
       "fields": [
         {
           "name": "id",

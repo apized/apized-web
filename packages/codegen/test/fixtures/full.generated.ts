@@ -57,8 +57,9 @@ export const maxPageSize = 100 as const;
 
 /**
  * The artifact declares its error shape 'unspecified'.
- * Do not parse errors from this value: v1 leaves the effective shape unspecified because the
- * processor cannot see application exception mapping, filters or proxies.
+ * Recorded only: v1 leaves the effective shape unspecified and no error body is generated, because
+ * the processor cannot see application exception mapping, filters or proxies. Do not parse errors
+ * from this value.
  */
 export const errorShape = 'unspecified' as const;
 
@@ -179,15 +180,16 @@ export function employeeSort(...terms: EmployeeSortTerm[]): EmployeeSortTerm[] {
 }
 
 /** Selections the server accepts in the `fields` parameter for Employee. */
-export type EmployeeSelectable = 'email' | 'hiredAt' | 'id' | 'manager' | 'metadata' | 'name' | 'organization' | 'salary' | 'status' | 'tags' | 'version' | '*' | 'email.*' | 'hiredAt.*' | 'id.*' | 'manager.*' | 'metadata.*' | 'name.*' | 'organization.*' | 'salary.*' | 'status.*' | 'tags.*' | 'version.*';
+export type EmployeeSelectable = 'email' | 'hiredAt' | 'id' | 'manager' | 'metadata' | 'name' | 'organization' | 'salary' | 'status' | 'tags' | 'version' | '*' | 'manager.*' | 'organization.*';
 /**
  * Serializes a `fields` selection for Employee.
- * Nested selection is accepted here, exactly as the type states: a selectable field name, or a
- * selectable field name followed by a single wildcard segment.
+ * A wildcard is expressible only for an expandable field. The guard additionally rejects
+ * malformed segments, so a value can typecheck and still be refused.
  */
 export function employeeSelect(...fields: EmployeeSelectable[]): string {
   if (fields.length === 0) throw new TypeError('Select at least one field for Employee');
   const selectable: readonly string[] = ['email', 'hiredAt', 'id', 'manager', 'metadata', 'name', 'organization', 'salary', 'status', 'tags', 'version'];
+  const wildcards: readonly string[] = ['manager', 'organization'];
   for (const field of fields) {
     const path = String(field).split('.');
     if (path[0] === '*') {
@@ -196,7 +198,7 @@ export function employeeSelect(...fields: EmployeeSelectable[]): string {
     }
     if (!path.every(segment => propertySegment.test(segment) || segment === '*')) throw new TypeError(`Invalid selection path for Employee: ${String(field)}`);
     if (!selectable.includes(path[0])) throw new TypeError(`Unsupported selection for Employee: ${String(field)}`);
-    if (path.length > 1 && (path.length !== 2 || path[1] !== '*')) throw new TypeError(`Unsupported nested selection for Employee: ${String(field)}`);
+    if (path.length > 1 && (path.length !== 2 || path[1] !== '*' || !wildcards.includes(path[0]))) throw new TypeError(`Unsupported nested selection for Employee: ${String(field)}`);
   }
   return fields.join(fieldSeparator);
 }
@@ -306,15 +308,16 @@ export function organizationSort(...terms: OrganizationSortTerm[]): Organization
 }
 
 /** Selections the server accepts in the `fields` parameter for Organization. */
-export type OrganizationSelectable = 'id' | 'name' | 'parent' | 'version' | '*' | 'id.*' | 'name.*' | 'parent.*' | 'version.*';
+export type OrganizationSelectable = 'id' | 'name' | 'parent' | 'version' | '*' | 'parent.*';
 /**
  * Serializes a `fields` selection for Organization.
- * Nested selection is accepted here, exactly as the type states: a selectable field name, or a
- * selectable field name followed by a single wildcard segment.
+ * A wildcard is expressible only for an expandable field. The guard additionally rejects
+ * malformed segments, so a value can typecheck and still be refused.
  */
 export function organizationSelect(...fields: OrganizationSelectable[]): string {
   if (fields.length === 0) throw new TypeError('Select at least one field for Organization');
   const selectable: readonly string[] = ['id', 'name', 'parent', 'version'];
+  const wildcards: readonly string[] = ['parent'];
   for (const field of fields) {
     const path = String(field).split('.');
     if (path[0] === '*') {
@@ -323,7 +326,7 @@ export function organizationSelect(...fields: OrganizationSelectable[]): string 
     }
     if (!path.every(segment => propertySegment.test(segment) || segment === '*')) throw new TypeError(`Invalid selection path for Organization: ${String(field)}`);
     if (!selectable.includes(path[0])) throw new TypeError(`Unsupported selection for Organization: ${String(field)}`);
-    if (path.length > 1 && (path.length !== 2 || path[1] !== '*')) throw new TypeError(`Unsupported nested selection for Organization: ${String(field)}`);
+    if (path.length > 1 && (path.length !== 2 || path[1] !== '*' || !wildcards.includes(path[0]))) throw new TypeError(`Unsupported nested selection for Organization: ${String(field)}`);
   }
   return fields.join(fieldSeparator);
 }
@@ -362,15 +365,16 @@ export interface SkillResponse {
 export type SkillOperationKind = never;
 
 /** Selections the server accepts in the `fields` parameter for Skill. */
-export type SkillSelectable = 'id' | 'label' | '*' | 'id.*' | 'label.*';
+export type SkillSelectable = 'id' | 'label' | '*';
 /**
  * Serializes a `fields` selection for Skill.
- * Nested selection is accepted here, exactly as the type states: a selectable field name, or a
- * selectable field name followed by a single wildcard segment.
+ * A wildcard is expressible only for an expandable field. The guard additionally rejects
+ * malformed segments, so a value can typecheck and still be refused.
  */
 export function skillSelect(...fields: SkillSelectable[]): string {
   if (fields.length === 0) throw new TypeError('Select at least one field for Skill');
   const selectable: readonly string[] = ['id', 'label'];
+  const wildcards: readonly string[] = [];
   for (const field of fields) {
     const path = String(field).split('.');
     if (path[0] === '*') {
@@ -379,7 +383,7 @@ export function skillSelect(...fields: SkillSelectable[]): string {
     }
     if (!path.every(segment => propertySegment.test(segment) || segment === '*')) throw new TypeError(`Invalid selection path for Skill: ${String(field)}`);
     if (!selectable.includes(path[0])) throw new TypeError(`Unsupported selection for Skill: ${String(field)}`);
-    if (path.length > 1 && (path.length !== 2 || path[1] !== '*')) throw new TypeError(`Unsupported nested selection for Skill: ${String(field)}`);
+    if (path.length > 1 && (path.length !== 2 || path[1] !== '*' || !wildcards.includes(path[0]))) throw new TypeError(`Unsupported nested selection for Skill: ${String(field)}`);
   }
   return fields.join(fieldSeparator);
 }
@@ -390,7 +394,7 @@ export const skillResource = {
   path: 'skills',
   operations: [],
   scopes: [],
-  maxPageSize: 25,
+  maxPageSize: 75,
 } as const satisfies ResourceDescriptor;
 
 /** How a relation to Skill may be sent on create or update. */

@@ -32,6 +32,12 @@ export const SUPPORTED_CONTRACT_MAJOR = 1;
 const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 const SEMVER_LIKE = /^v?(\d+)(?:\.(?:\d+|[xX*]))?(?:\.(?:\d+|[xX*]))?(?:[-+][0-9A-Za-z.-]+)?$/;
 const PATH_SEGMENT = /^[A-Za-z0-9._~-]+$/;
+/** A query parameter name. Restricted because the value is rendered into generated comments. */
+const PARAM_NAME = /^[A-Za-z][A-Za-z0-9_-]*$/;
+/** An order marker such as `>` or `<`. Never whitespace, never a comment terminator. */
+const MARKER = /^[A-Za-z0-9<>+^=!~:._-]{1,8}$/;
+/** A dialect name such as `unspecified`, `apized` or `rfc7807`. */
+const SHAPE_NAME = /^[A-Za-z][A-Za-z0-9_.-]*$/;
 const PATH_PLACEHOLDER = /^\[([A-Za-z_][A-Za-z0-9_]*)\]$/;
 
 function fail(code: ContractErrorCode, path: string, detail: string): never {
@@ -158,6 +164,12 @@ function parseGenerator(value: unknown): NormalizedGenerator | undefined {
   return Object.keys(generator).length > 0 ? generator : undefined;
 }
 
+function asToken(value: unknown, path: string, pattern: RegExp, description: string): string {
+  const token = asString(value, path);
+  if (!pattern.test(token)) fail('malformed', path, `expected ${description}, received "${token}"`);
+  return token;
+}
+
 function parseFieldType(value: unknown, path: string): FieldType {
   const type = asString(value, path);
   if (!(FIELD_TYPES as readonly string[]).includes(type)) {
@@ -195,7 +207,7 @@ function parseSearch(value: unknown): NormalizedSearchGrammar | undefined {
     }
   }
   return {
-    param: asString(required(record, 'param', 'query.search'), 'query.search.param'),
+    param: asToken(required(record, 'param', 'query.search'), 'query.search.param', PARAM_NAME, 'a query parameter name'),
     separator: asString(required(record, 'separator', 'query.search'), 'query.search.separator'),
     operators,
     nested: parseNestedMode(record, 'nested', 'query.search'),
@@ -206,10 +218,10 @@ function parseSort(value: unknown): NormalizedSortGrammar | undefined {
   if (value === undefined) return undefined;
   const record = asObject(value, 'query.sort');
   return {
-    param: asString(required(record, 'param', 'query.sort'), 'query.sort.param'),
+    param: asToken(required(record, 'param', 'query.sort'), 'query.sort.param', PARAM_NAME, 'a query parameter name'),
     separator: asString(required(record, 'separator', 'query.sort'), 'query.sort.separator'),
-    ascending: asString(required(record, 'ascending', 'query.sort'), 'query.sort.ascending'),
-    descending: asString(required(record, 'descending', 'query.sort'), 'query.sort.descending'),
+    ascending: asToken(required(record, 'ascending', 'query.sort'), 'query.sort.ascending', MARKER, 'a short order marker such as ">"'),
+    descending: asToken(required(record, 'descending', 'query.sort'), 'query.sort.descending', MARKER, 'a short order marker such as "<"'),
     nested: parseNestedMode(record, 'nested', 'query.sort'),
   };
 }
@@ -218,7 +230,7 @@ function parseFieldSelection(value: unknown): NormalizedFieldSelectionGrammar | 
   if (value === undefined) return undefined;
   const record = asObject(value, 'query.fields');
   return {
-    param: asString(required(record, 'param', 'query.fields'), 'query.fields.param'),
+    param: asToken(required(record, 'param', 'query.fields'), 'query.fields.param', PARAM_NAME, 'a query parameter name'),
     separator: asString(required(record, 'separator', 'query.fields'), 'query.fields.separator'),
     nested: parseNestedMode(record, 'nested', 'query.fields'),
   };
@@ -273,7 +285,7 @@ function parseErrors(value: unknown): NormalizedErrors | undefined {
   const record = asObject(value, 'errors');
   // v1 declares "unspecified". A later artifact may name a concrete dialect; either way the value is
   // documentation, so an unknown name is recorded rather than rejected.
-  const shape = asString(required(record, 'shape', 'errors'), 'errors.shape');
+  const shape = asToken(required(record, 'shape', 'errors'), 'errors.shape', SHAPE_NAME, 'a dialect name such as "unspecified"');
   return { shape };
 }
 
@@ -491,6 +503,13 @@ function parseModel(
         `model "${name}" allows ${model.maxPageSize} items per page, above the grammar maximum of ${paging.maxPageSize}`,
       );
     }
+    if (paging && model.maxPageSize < paging.defaultPageSize) {
+      fail(
+        'inconsistent',
+        `${path}.maxPageSize`,
+        `model "${name}" allows ${model.maxPageSize} items per page, below the grammar default of ${paging.defaultPageSize}; a request that omits pageSize would be refused`,
+      );
+    }
   }
 
   return model;
@@ -516,7 +535,7 @@ export function validateContract(input: unknown): NormalizedContract {
 
   const modelsValue = required(record, 'models', '$');
   if (!Array.isArray(modelsValue)) fail('malformed', 'models', `expected an array of models, received ${describe(modelsValue)}`);
-  if (modelsValue.length === 0) fail('malformed', 'models', 'expected at least one model, received an empty array');
+  // An empty array is valid: an application may expose no @Apized models.
 
   const modelNames = new Set<string>();
   modelsValue.forEach((model, index) => {
@@ -553,6 +572,19 @@ export function validateContract(input: unknown): NormalizedContract {
         );
       }
     }
+  }
+
+  const servedPaths = new Map<string, string>();
+  for (const [index, model] of models.entries()) {
+    const existing = servedPaths.get(model.path);
+    if (existing) {
+      fail(
+        'inconsistent',
+        `models[${index}].path`,
+        `model "${model.name}" serves the same path "${model.path}" as "${existing}"; a route can only be generated once`,
+      );
+    }
+    servedPaths.set(model.path, model.name);
   }
 
   const contract: NormalizedContract = { contractVersion, major, query, models };

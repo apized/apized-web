@@ -1,0 +1,29 @@
+{
+  "contractVersion": "1.0",
+  "generator": {
+    "apizedVersion": "2.0.6",
+    "engine": "micronaut"
+  },
+  "query": {
+    "search": {
+      "param": "search",
+      "separator": ",",
+      "operators": [
+        "=",
+        "~="
+      ],
+      "nested": "unsupported"
+    },
+    "paging": {
+      "pageParam": "page",
+      "pageSizeParam": "pageSize",
+      "indexBase": 1,
+      "defaultPageSize": 50,
+      "maxPageSize": 100
+    }
+  },
+  "errors": {
+    "shape": "unspecified"
+  },
+  "models": []
+}

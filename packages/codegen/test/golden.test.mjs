@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { generateSource, generate, validateContract } from '../dist/index.js';
 
-const FIXTURES = ['minimal', 'full', 'nested'];
+const FIXTURES = ['minimal', 'full', 'nested', 'empty'];
 
 const read = name => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
 const contract = name => JSON.parse(read(`${name}.contract.json`));

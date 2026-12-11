@@ -66,10 +66,6 @@ test('rejects missing required structure', () => {
   delete noModels.models;
   expectFailure(noModels, { code: 'missing', path: 'models', message: /"models" is missing/ });
 
-  const emptyModels = base();
-  emptyModels.models = [];
-  expectFailure(emptyModels, { code: 'malformed', path: 'models', message: /at least one model/ });
-
   const noQuery = base();
   delete noQuery.query;
   expectFailure(noQuery, { code: 'missing', path: 'query', message: /query grammar/ });
@@ -242,16 +238,18 @@ test('field flags must be booleans, and enum members belong on enums', () => {
   expectFailure(items, { code: 'malformed', path: 'models[0].fields[1].items', message: /only meaningful for array fields/ });
 });
 
-test('errors.shape is recorded but never treated as a parsing guarantee', () => {
+test('errors.shape is recorded and no error body type is invented', () => {
   const unspecified = validateContract(base());
   assert.deepEqual(unspecified.errors, { shape: 'unspecified' });
-  assert.doesNotMatch(generateSource(base()), /interface .*ErrorBody/);
+  assert.doesNotMatch(generateSource(base()), /ErrorBody/);
 
+  // A concrete-looking shape is recorded for documentation only: field names are not defined by the
+  // contract, so an emitted DTO would be invented and consumers would start parsing it.
   const concrete = contract('full');
   concrete.errors = { shape: 'apized' };
-  assert.match(generateSource(concrete), /export type ErrorBody = ApizedErrorBody;/);
+  assert.match(generateSource(concrete), /export const errorShape = 'apized' as const;/);
+  assert.doesNotMatch(generateSource(concrete), /ErrorBody|interface Apized|interface Micronaut/);
 
-  // A shape this generator does not model is still recorded: v1 says the value is documentation.
   const future = base();
   future.errors = { shape: 'rfc7807' };
   assert.match(generateSource(future), /export const errorShape = 'rfc7807' as const;/);
@@ -259,4 +257,49 @@ test('errors.shape is recorded but never treated as a parsing guarantee', () => 
   const noShape = base();
   noShape.errors = {};
   expectFailure(noShape, { code: 'missing', path: 'errors.shape', message: /"shape" is missing/ });
+});
+
+test('an empty models array is valid', () => {
+  const empty = base();
+  empty.models = [];
+  const normalized = validateContract(empty);
+  assert.deepEqual(normalized.models, []);
+  const output = generateSource(empty);
+  assert.match(output, /export const resources = \{\} as const;/);
+  assert.match(output, /export type ModelTypes = \{\};/);
+  assert.match(output, /export type ResourceOperationKind = never;/);
+});
+
+test('two models may not serve the same path', () => {
+  const input = contract('full');
+  input.models.find(model => model.name === 'Skill').path = 'organizations';
+  expectFailure(input, { code: 'inconsistent', path: /models\[\d+\]\.path/, message: /serves the same path "organizations"/ });
+});
+
+test('a model page limit may not sit below the grammar default', () => {
+  const input = base();
+  input.models[0].maxPageSize = 10;
+  expectFailure(input, { code: 'inconsistent', path: 'models[0].maxPageSize', message: /below the grammar default of 50/ });
+});
+
+test('values rendered into comments are restricted to safe tokens', () => {
+  const param = base();
+  param.query.search.param = 'x */ export const pwned = 1; /*';
+  expectFailure(param, { code: 'malformed', path: 'query.search.param', message: /query parameter name/ });
+
+  const sortParam = contract('full');
+  sortParam.query.sort.param = 'sort\n*/';
+  expectFailure(sortParam, { code: 'malformed', path: 'query.sort.param', message: /query parameter name/ });
+
+  const marker = contract('full');
+  marker.query.sort.ascending = '> */ export const pwned = 1; /*';
+  expectFailure(marker, { code: 'malformed', path: 'query.sort.ascending', message: /order marker/ });
+
+  const selectionParam = contract('full');
+  selectionParam.query.fields.param = 'fields */';
+  expectFailure(selectionParam, { code: 'malformed', path: 'query.fields.param', message: /query parameter name/ });
+
+  const shape = base();
+  shape.errors = { shape: 'unspecified */ export const pwned = 1; /*' };
+  expectFailure(shape, { code: 'malformed', path: 'errors.shape', message: /dialect name/ });
 });

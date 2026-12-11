@@ -48,11 +48,12 @@ export const fieldSeparator = '|' as const;
 /** One segment of a property path, as @apized/client accepts it. */
 export const propertySegment = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 
-export interface MicronautErrorBody {
-  message: string;
-  [property: string]: unknown;
-}
-export type ErrorBody = MicronautErrorBody;
+/**
+ * The artifact declares its error shape 'micronaut'.
+ * Recorded only: v1 leaves the effective shape unspecified and no error body is generated, because
+ * the processor cannot see application exception mapping, filters or proxies. Do not parse errors
+ * from this value.
+ */
 export const errorShape = 'micronaut' as const;
 
 /** Rejects a page size the server would reject, using the limit the descriptor carries. */
@@ -77,11 +78,8 @@ export interface PersonResponse {
 /** Operations the server exposes for Person. */
 export type PersonOperationKind = 'get' | 'list';
 
-/** Every property name Person describes on the wire, usable as the head of a nested path. */
-export type PersonFieldName = 'email' | 'id';
-
 /** Property paths the server accepts in the `search` parameter for Person. */
-export type PersonSearchField = 'email' | `${PersonFieldName}.${string}`;
+export type PersonSearchField = 'email';
 export interface PersonSearchTerm {
   readonly field: PersonSearchField;
   readonly operator: SearchOperator;
@@ -89,17 +87,14 @@ export interface PersonSearchTerm {
 }
 /**
  * Builds search terms for Person, rejecting anything the contract does not allow.
- * Nested paths are accepted here, exactly as the type states: a declared field name followed by
- * one or more identifier segments. Anything else, including empty segments, is refused.
+ * Nested paths are not representable: the contract declares query.search.nested "unsupported".
+ * The guard accepts only the flat declared field names, matching the type.
  */
 export function personSearch(...terms: PersonSearchTerm[]): PersonSearchTerm[] {
   const fields: readonly string[] = ['email'];
-  const pathHeads: readonly string[] = ['email', 'id'];
   const unsafe = new RegExp('[=|~]');
   return terms.map(term => {
-    const path = String(term.field).split('.');
-    if (!path.every(segment => propertySegment.test(segment))) throw new TypeError(`Invalid search path for Person: ${String(term.field)}`);
-    if (path.length === 1 ? !fields.includes(path[0]) : !pathHeads.includes(path[0])) throw new TypeError(`Unsupported search field for Person: ${String(term.field)}`);
+    if (!fields.includes(term.field)) throw new TypeError(`Unsupported search field for Person: ${String(term.field)}`);
     if (!searchOperators.includes(term.operator)) throw new TypeError(`Unsupported search operator: ${String(term.operator)}`);
     if (typeof term.value !== 'string' && typeof term.value !== 'number' && typeof term.value !== 'boolean') throw new TypeError(`Invalid search value for Person.${term.field}`);
     if (typeof term.value === 'number' && !Number.isFinite(term.value)) throw new TypeError(`Invalid search value for Person.${term.field}`);
@@ -110,38 +105,36 @@ export function personSearch(...terms: PersonSearchTerm[]): PersonSearchTerm[] {
 }
 
 /** Property paths the server accepts in the `sort` parameter for Person. */
-export type PersonSortField = 'email' | `${PersonFieldName}.${string}`;
+export type PersonSortField = 'email';
 export interface PersonSortTerm {
   readonly field: PersonSortField;
   readonly direction: 'asc' | 'desc';
 }
 /**
  * Builds sort terms for Person. `asc` maps to `+` and `desc` to `-` on the wire.
- * Nested paths are accepted here, exactly as the type states: a declared field name followed by
- * one or more identifier segments. Anything else, including empty segments, is refused.
+ * Nested paths are not representable: the contract declares query.sort.nested "unsupported".
+ * The guard accepts only the flat declared field names, matching the type.
  */
 export function personSort(...terms: PersonSortTerm[]): PersonSortTerm[] {
   const fields: readonly string[] = ['email'];
-  const pathHeads: readonly string[] = ['email', 'id'];
   return terms.map(term => {
-    const path = String(term.field).split('.');
-    if (!path.every(segment => propertySegment.test(segment))) throw new TypeError(`Invalid sort path for Person: ${String(term.field)}`);
-    if (path.length === 1 ? !fields.includes(path[0]) : !pathHeads.includes(path[0])) throw new TypeError(`Unsupported sort field for Person: ${String(term.field)}`);
+    if (!fields.includes(term.field)) throw new TypeError(`Unsupported sort field for Person: ${String(term.field)}`);
     if (term.direction !== 'asc' && term.direction !== 'desc') throw new TypeError(`Unsupported sort direction for Person: ${String(term.direction)}`);
     return term;
   });
 }
 
 /** Selections the server accepts in the `fields` parameter for Person. */
-export type PersonSelectable = 'email' | 'id' | '*' | 'email.*' | 'id.*';
+export type PersonSelectable = 'email' | 'id' | '*';
 /**
  * Serializes a `fields` selection for Person.
- * Nested selection is accepted here, exactly as the type states: a selectable field name, or a
- * selectable field name followed by a single wildcard segment.
+ * A wildcard is expressible only for an expandable field. The guard additionally rejects
+ * malformed segments, so a value can typecheck and still be refused.
  */
 export function personSelect(...fields: PersonSelectable[]): string {
   if (fields.length === 0) throw new TypeError('Select at least one field for Person');
   const selectable: readonly string[] = ['email', 'id'];
+  const wildcards: readonly string[] = [];
   for (const field of fields) {
     const path = String(field).split('.');
     if (path[0] === '*') {
@@ -150,7 +143,7 @@ export function personSelect(...fields: PersonSelectable[]): string {
     }
     if (!path.every(segment => propertySegment.test(segment) || segment === '*')) throw new TypeError(`Invalid selection path for Person: ${String(field)}`);
     if (!selectable.includes(path[0])) throw new TypeError(`Unsupported selection for Person: ${String(field)}`);
-    if (path.length > 1 && (path.length !== 2 || path[1] !== '*')) throw new TypeError(`Unsupported nested selection for Person: ${String(field)}`);
+    if (path.length > 1 && (path.length !== 2 || path[1] !== '*' || !wildcards.includes(path[0]))) throw new TypeError(`Unsupported nested selection for Person: ${String(field)}`);
   }
   return fields.join(fieldSeparator);
 }
@@ -194,11 +187,11 @@ export interface TicketCreate {
 /** Operations the server exposes for Ticket. */
 export type TicketOperationKind = 'create' | 'get' | 'list';
 
-/** Every property name Ticket describes on the wire, usable as the head of a nested path. */
-export type TicketFieldName = 'assignee' | 'id' | 'subject' | 'version';
+/** Field names Ticket can traverse in a nested path. Only a relation is a traversal head. */
+export type TicketRelationField = 'assignee';
 
 /** Property paths the server accepts in the `search` parameter for Ticket. */
-export type TicketSearchField = 'subject' | `${TicketFieldName}.${string}`;
+export type TicketSearchField = 'subject' | `${TicketRelationField}.${string}`;
 export interface TicketSearchTerm {
   readonly field: TicketSearchField;
   readonly operator: SearchOperator;
@@ -206,17 +199,19 @@ export interface TicketSearchTerm {
 }
 /**
  * Builds search terms for Ticket, rejecting anything the contract does not allow.
- * Nested paths are accepted here, exactly as the type states: a declared field name followed by
- * one or more identifier segments. Anything else, including empty segments, is refused.
+ * A nested path starts at a relation field. The type admits any string after the dot, and the
+ * guard additionally rejects malformed segments, so a value can typecheck and still be refused.
+ * @apized/client refuses dotted search paths unless nested paths are enabled for that grammar:
+ * pass `nestedPaths: { search: true }` to the client, or to a single list call.
  */
 export function ticketSearch(...terms: TicketSearchTerm[]): TicketSearchTerm[] {
   const fields: readonly string[] = ['subject'];
-  const pathHeads: readonly string[] = ['assignee', 'id', 'subject', 'version'];
+  const heads: readonly string[] = ['assignee'];
   const unsafe = new RegExp('[=|~]');
   return terms.map(term => {
     const path = String(term.field).split('.');
     if (!path.every(segment => propertySegment.test(segment))) throw new TypeError(`Invalid search path for Ticket: ${String(term.field)}`);
-    if (path.length === 1 ? !fields.includes(path[0]) : !pathHeads.includes(path[0])) throw new TypeError(`Unsupported search field for Ticket: ${String(term.field)}`);
+    if (path.length === 1 ? !fields.includes(path[0]) : !heads.includes(path[0])) throw new TypeError(`Unsupported search field for Ticket: ${String(term.field)}`);
     if (!searchOperators.includes(term.operator)) throw new TypeError(`Unsupported search operator: ${String(term.operator)}`);
     if (typeof term.value !== 'string' && typeof term.value !== 'number' && typeof term.value !== 'boolean') throw new TypeError(`Invalid search value for Ticket.${term.field}`);
     if (typeof term.value === 'number' && !Number.isFinite(term.value)) throw new TypeError(`Invalid search value for Ticket.${term.field}`);
@@ -227,38 +222,41 @@ export function ticketSearch(...terms: TicketSearchTerm[]): TicketSearchTerm[] {
 }
 
 /** Property paths the server accepts in the `sort` parameter for Ticket. */
-export type TicketSortField = 'subject' | `${TicketFieldName}.${string}`;
+export type TicketSortField = 'subject' | `${TicketRelationField}.${string}`;
 export interface TicketSortTerm {
   readonly field: TicketSortField;
   readonly direction: 'asc' | 'desc';
 }
 /**
  * Builds sort terms for Ticket. `asc` maps to `+` and `desc` to `-` on the wire.
- * Nested paths are accepted here, exactly as the type states: a declared field name followed by
- * one or more identifier segments. Anything else, including empty segments, is refused.
+ * A nested path starts at a relation field. The type admits any string after the dot, and the
+ * guard additionally rejects malformed segments, so a value can typecheck and still be refused.
+ * @apized/client refuses dotted sort paths unless nested paths are enabled for that grammar:
+ * pass `nestedPaths: { sort: true }` to the client, or to a single list call.
  */
 export function ticketSort(...terms: TicketSortTerm[]): TicketSortTerm[] {
   const fields: readonly string[] = ['subject'];
-  const pathHeads: readonly string[] = ['assignee', 'id', 'subject', 'version'];
+  const heads: readonly string[] = ['assignee'];
   return terms.map(term => {
     const path = String(term.field).split('.');
     if (!path.every(segment => propertySegment.test(segment))) throw new TypeError(`Invalid sort path for Ticket: ${String(term.field)}`);
-    if (path.length === 1 ? !fields.includes(path[0]) : !pathHeads.includes(path[0])) throw new TypeError(`Unsupported sort field for Ticket: ${String(term.field)}`);
+    if (path.length === 1 ? !fields.includes(path[0]) : !heads.includes(path[0])) throw new TypeError(`Unsupported sort field for Ticket: ${String(term.field)}`);
     if (term.direction !== 'asc' && term.direction !== 'desc') throw new TypeError(`Unsupported sort direction for Ticket: ${String(term.direction)}`);
     return term;
   });
 }
 
 /** Selections the server accepts in the `fields` parameter for Ticket. */
-export type TicketSelectable = 'assignee' | 'id' | 'subject' | 'version' | '*' | 'assignee.*' | 'id.*' | 'subject.*' | 'version.*';
+export type TicketSelectable = 'assignee' | 'id' | 'subject' | 'version' | '*' | 'assignee.*';
 /**
  * Serializes a `fields` selection for Ticket.
- * Nested selection is accepted here, exactly as the type states: a selectable field name, or a
- * selectable field name followed by a single wildcard segment.
+ * A wildcard is expressible only for an expandable field. The guard additionally rejects
+ * malformed segments, so a value can typecheck and still be refused.
  */
 export function ticketSelect(...fields: TicketSelectable[]): string {
   if (fields.length === 0) throw new TypeError('Select at least one field for Ticket');
   const selectable: readonly string[] = ['assignee', 'id', 'subject', 'version'];
+  const wildcards: readonly string[] = ['assignee'];
   for (const field of fields) {
     const path = String(field).split('.');
     if (path[0] === '*') {
@@ -267,7 +265,7 @@ export function ticketSelect(...fields: TicketSelectable[]): string {
     }
     if (!path.every(segment => propertySegment.test(segment) || segment === '*')) throw new TypeError(`Invalid selection path for Ticket: ${String(field)}`);
     if (!selectable.includes(path[0])) throw new TypeError(`Unsupported selection for Ticket: ${String(field)}`);
-    if (path.length > 1 && (path.length !== 2 || path[1] !== '*')) throw new TypeError(`Unsupported nested selection for Ticket: ${String(field)}`);
+    if (path.length > 1 && (path.length !== 2 || path[1] !== '*' || !wildcards.includes(path[0]))) throw new TypeError(`Unsupported nested selection for Ticket: ${String(field)}`);
   }
   return fields.join(fieldSeparator);
 }

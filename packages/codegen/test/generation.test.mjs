@@ -55,6 +55,58 @@ test('a response type requires only the identifier and the version token', () =>
   assert.match(output, /export interface WidgetCreate \{\n {2}identifier\?: string;\n {2}label: string;/);
 });
 
+test('nested helper docs point at the per-grammar client option, not a single flag', () => {
+  const output = generateSource({
+    contractVersion: '1.0',
+    query: {
+      search: { param: 'search', separator: ',', operators: ['='], nested: 'supported' },
+      sort: { param: 'sort', ascending: '>', descending: '<', separator: ',', nested: 'supported' },
+    },
+    models: [
+      model('Ticket', [
+        { name: 'id', type: 'uuid', readable: true, writable: false },
+        { name: 'subject', type: 'string', searchable: true, sortable: true },
+        { name: 'assignee', type: 'relation', relation: { kind: 'manyToOne', target: 'Person', local: true } },
+      ]),
+      model('Person', [{ name: 'id', type: 'uuid', readable: true, writable: false }]),
+    ],
+  });
+  // The docs must state the per-grammar permission and must not claim type/runtime parity.
+  assert.match(output, /nestedPaths: \{ search: true \}/);
+  assert.match(output, /nestedPaths: \{ sort: true \}/);
+  assert.match(output, /a value can typecheck and still be refused/);
+
+  // Only a relation is a traversal head, so a scalar never widens the type.
+  assert.match(output, /export type TicketRelationField = 'assignee';/);
+  assert.match(output, /export type TicketSearchField = 'subject' \| `\$\{TicketRelationField}\..*`;/);
+  // Person declares no relation and no searchable field, so nothing nested exists for it.
+  assert.doesNotMatch(output, /PersonRelationField/);
+  assert.doesNotMatch(output, /PersonSearchField/);
+  assert.doesNotMatch(output, /personSearch/);
+});
+
+test('a non-writable version is excluded from Create and optional in Update', () => {
+  const output = generateSource(contract([
+    model('Widget', [
+      { name: 'id', type: 'uuid', readable: true, writable: false },
+      { name: 'label', type: 'string' },
+      { name: 'version', type: 'number', version: true, readable: true, writable: false, requiredOnUpdate: true },
+    ]),
+  ]));
+  const create = output.slice(output.indexOf('export interface WidgetCreate'), output.indexOf('export interface WidgetUpdate'));
+  const update = output.slice(output.indexOf('export interface WidgetUpdate'));
+  assert.doesNotMatch(create, /version/, 'the server assigns the version on create');
+  assert.match(update, /\n {2}version\?: number;/, 'an update submits it as a precondition, and it stays optional');
+});
+
+test('no error body type is emitted for any declared shape', () => {
+  for (const shape of ['unspecified', 'apized', 'micronaut', 'rfc7807']) {
+    const output = generateSource({ ...contract([model('Thing', [{ name: 'name', type: 'string' }])]), errors: { shape } });
+    assert.equal(output.includes('ErrorBody'), false, `shape ${shape} must not invent a body type`);
+    assert.match(output, new RegExp(`export const errorShape = '${shape}' as const;`));
+  }
+});
+
 test('a field that is neither readable nor writable appears in no generated type', () => {
   const output = generateSource(contract([
     model('Thing', [
