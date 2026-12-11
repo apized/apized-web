@@ -1,15 +1,24 @@
 # Apized contract artifact
 
-A machine-readable description of an Apized application's API surface, emitted at **compile time**
-by the Apized annotation processor, consumed by client code generators.
+A machine-readable description of an Apized application's **generated API surface**, emitted at
+**compile time** by the Apized annotation processor, consumed by client code generators.
 
-This exists because Apized publishes no contract today. OpenAPI served by a Micronaut application
-comes from that application adding the Micronaut processor; it describes controller signatures but
-not Apized's query grammar, scopes, page limits or capability restrictions. Generating a client
-from it would produce types without a safe query builder.
+This exists because Apized publishes no contract. OpenAPI served by a Micronaut application comes
+from that application adding the Micronaut processor; it describes controller signatures but not
+Apized's query grammar, scopes, page limits or capability restrictions.
 
-Status: **proposed interface, not yet implemented.** The emitter does not exist in the `apized`
-repository yet, and `@apized/codegen` is built against golden fixtures until it does.
+Status: **proposed interface, not implemented.** `@apized/codegen` is built against golden fixtures
+until the emitter exists. The shape below incorporates a feasibility review of the 2.0.6 processors
+and corrects an earlier draft that over-promised what the processor can know.
+
+## Scope: what this describes
+
+It describes **generated Apized surfaces only** — the models reached through `@Apized` processing and
+the routes the generator actually emits. It is not a description of the deployed HTTP API.
+
+Out of contract by design: non-Apized application controllers, custom exception handlers, filters and
+reverse proxies; security policy; the application's context path or base URL; custom binders and
+serializers; runtime configuration.
 
 ## Placement
 
@@ -17,19 +26,23 @@ repository yet, and `@apized/codegen` is built against golden fixtures until it 
 META-INF/apized/contract.json
 ```
 
-Emitted by the annotation processor that already generates controllers, since it already sees
-operations, scopes, `maxPageSize` and model elements. An application may serve it statically; the
-packages never require that.
+Written once per compilation, when `roundEnv.processingOver()` is true, via
+`Filer.createResource(CLASS_OUTPUT, "", "META-INF/apized/contract.json")`. Not once per model, and
+never from inside the existing per-model stream callback: the Filer permits one resource creation per
+path per compilation, and a per-model write would publish an incomplete first round.
 
-Absence of the artifact is normal: applications on older versions, or without the processor change,
-simply do not have one. Consumers must fail with a clear message rather than guessing.
+The processor already uses `Filer`, `Writer` and `StandardLocation`, so no new runtime dependency is
+needed. Do not add Jackson or serde to emit one deterministic JSON resource.
+
+Absence is normal — older versions simply have no artifact. Consumers must fail with a clear message
+rather than guessing.
 
 ## Versioning
 
-- `contractVersion` is an independent semantic version string, not the Apized version.
-- Consumers accept the same **major** and ignore unknown properties. A different major is an error.
+- `contractVersion` is a semver string, independent of the Apized version.
+- Consumers accept the same **major**, ignore unknown properties, and error on a different major.
 - Additive fields do not bump the major. Removing, renaming or reinterpreting a field does.
-- The artifact is generated and golden-file tested at compile time; it is not produced at runtime.
+- Compile-time generation with golden-file tests per engine; never produced at runtime.
 
 ## Shape
 
@@ -38,93 +51,142 @@ simply do not have one. Consumers must fail with a clear message rather than gue
   "contractVersion": "1.0",
   "generator": { "apizedVersion": "2.0.6", "engine": "micronaut" },
   "query": { "...": "see below" },
-  "errors": { "shape": "apized", "fieldErrors": "errors[].field" },
+  "errors": { "shape": "unspecified" },
   "models": [
     {
       "name": "Employee",
-      "path": "employees",                 // relative, no leading slash
-      "operations": ["list", "get", "create", "update", "remove"],
-      "scopes": ["organization"],          // placeholder names used in nested paths
+      "path": "employees",
+      "declaredPaths": ["employees"],
+      "controller": true,
+      "operations": [
+        { "kind": "list", "method": "GET" },
+        { "kind": "get", "method": "GET" },
+        { "kind": "create", "method": "POST" },
+        { "kind": "update", "method": "PUT", "overridden": true },
+        { "kind": "remove", "method": "DELETE" }
+      ],
+      "scopes": ["organization"],
       "maxPageSize": 100,
       "fields": [
-        { "name": "id", "type": "uuid", "readOnly": true },
-        { "name": "name", "type": "string", "required": true, "searchable": true, "sortable": true },
-        { "name": "version", "type": "number", "version": true },
-        { "name": "organization", "type": "relation", "relation": { "target": "Organization", "cardinality": "one" } }
+        { "name": "id", "type": "uuid", "readable": true, "writable": false },
+        { "name": "name", "type": "string", "requiredByDeclaredConstraint": true, "searchable": false, "sortable": false, "expandable": false },
+        { "name": "version", "type": "number", "version": true, "readable": true, "writable": true },
+        { "name": "organization", "type": "relation", "readable": true, "writable": true,
+          "relation": { "kind": "manyToOne", "target": "Organization", "local": true } }
       ]
     }
   ]
 }
 ```
 
-### `query`
+### `path` versus `declaredPaths`
 
-Describes the grammar the **server actually implements**, so a generated query builder cannot
-express something the server mishandles.
+`getPaths` can derive several candidate paths when a model declares multiple scopes, but the
+controller template renders only the first. Emit `path` as the **actually served** mapping —
+`path[0]` — and put the remaining derived candidates in `declaredPaths`, explicitly non-routable.
+Never publish unroutable alternatives as routes.
+
+### `operations`
+
+An operation is a **route descriptor**, not a bare name: `{ kind, method, overridden? }`, where `kind`
+is one of `list`, `get`, `create`, `update`, `remove`. `method` is the generated HTTP verb.
+
+`overridden: true` means the application supplied an `@Apized.Extension.Action` that replaces the
+implementation of a standard `kind`. It does **not** mean a new endpoint, and it must not be rendered
+as a distinct custom route.
+
+Custom non-CRUD endpoints are **out of contract in v1**. The current processor knows extension Java
+method names but generates no independent custom path or verb, and the controller template does not
+render extension controller methods at all. Describing them requires a future explicit annotation
+carrying route metadata.
+
+Only models with `Layer.CONTROLLER` have routes: emit `controller: false` with an empty `operations`
+list for service- or repository-only models.
+
+### `query`
 
 ```jsonc
 {
-  "search": {
-    "separator": ",",
-    "param": "search",
-    "operators": ["=", "!=", "~=", ">", ">=", "<", "<=", "<>", "<!>"],
-    "valuePattern": "[^,!=~<>]+",
-    "nested": "unsupported"
-  },
-  "sort": { "separator": ",", "param": "sort", "ascending": ">", "descending": "<", "nested": "unsupported" },
-  "fields": { "separator": ",", "param": "fields", "nested": "supported" },
-  "paging": { "pageParam": "page", "pageSizeParam": "pageSize", "indexBase": 0, "defaultPageSize": 10, "maxPageSize": 100 }
+  "search": { "param": "search", "separator": ",", "operators": ["=","!=","~=",">",">=","<","<=","<>","<!>"], "nested": "unsupported" },
+  "sort":   { "param": "sort", "ascending": ">", "descending": "<", "separator": ",", "nested": "unsupported" },
+  "fields": { "param": "fields", "separator": ",", "nested": "supported" },
+  "paging": { "pageParam": "page", "pageSizeParam": "pageSize", "indexBase": 1, "defaultPageSize": 50, "maxPageSize": 100 }
 }
 ```
 
-`nested` is `"supported"` or `"unsupported"`. It must be `"unsupported"` until the server fixes the
-traversal bugs recorded in `docs/package-roadmap.md`: both engines reset a dotted path to `root`,
-take an `INNER` join and keep only the second segment, so deeper paths may filter the wrong
-property and unknown first properties silently drop the predicate.
+`nested` means **dotted top-level list predicate and sort paths** specifically. It is distinct from
+the nested object trees the serializer accepts when expanding relations, which this field does not
+describe. It must be `"unsupported"` for search and sort until the server fixes the traversal bugs
+recorded in `docs/package-roadmap.md`: both engines reset a dotted path to `root`, take an `INNER`
+join and keep only the second segment, so a deeper path may filter the wrong property and an unknown
+first property silently drops the predicate.
+
+`indexBase` and `defaultPageSize` must reflect what the templates actually emit, not a convention.
+These values have been reported inconsistently (page 0 with size 10 in one application, page 1 with
+size 50 in the templates), so the golden fixtures are authoritative and the emitter must state the
+real values. There is deliberately **no `valuePattern`**: the parser locates an operator anywhere in a
+term and splits on commas, so no reliable general value grammar can be published.
 
 ### Field semantics
 
 | Property | Meaning |
 | --- | --- |
-| `name` | Property name as it appears on the wire. |
-| `type` | `string`, `number`, `boolean`, `uuid`, `timestamp`, `enum`, `array`, `object`, `relation`. |
+| `name` | Wire property name. |
+| `type` | `string`, `number`, `boolean`, `uuid`, `timestamp`, `enum`, `array`, `object`, `relation`, `unknown`. |
 | `format` | Optional refinement, e.g. `date-time`. |
-| `required` | Required on create. Absent or false means optional. |
-| `readOnly` | Server-assigned: never sent on create or update, always present in responses. |
-| `version` | Optimistic concurrency token, sent on update. |
-| `searchable`, `sortable` | Scalar query capability. Omitted means not supported. |
-| `expandable` | This field may appear in `fields` selection. Never implies filterability. |
-| `relation` | `{ target, cardinality: "one" \| "many", federated? }`. Presence never implies search or sort support. |
+| `requiredByDeclaredConstraint` | Only that a recognised Bean Validation constraint (`@NotNull`, `@NotBlank`, …) is declared. Not a runtime guarantee: `BaseModel.validate()` is overridable. |
+| `requiredOnCreate` / `requiredOnUpdate` | Optional explicit refinement. Create-required does not imply update-required, because update accepts partial bodies. |
+| `readable` / `writable` | Derived from static serialization annotations such as `@JsonProperty(access = READ_ONLY)` and `@JsonIgnore`. `@JsonIgnore` alone means absent from the response, not necessarily unwritable — so do not merge the three concepts into one `readOnly` flag. |
+| `version` | Set only by detecting JPA `@Version`. Never inferred from the field name or type. Note `BaseModel.version` is `@Version` but not Jackson read-only, so the client must be told explicitly when to submit it. |
+| `searchable` / `sortable` | Query capability, default **false**. See opt-in rule below. |
+| `expandable` | Structurally selectable via `fields`. Never implies filterability, authorization, or that the value is present. |
+| `relation` | `{ kind, target, local }` plus `federation: { api, type, uri }` when federated. |
 
-Capabilities are stated per field and default to **unsupported**. A generator must not infer
-searchability from a field's type, from a relation, or from the presence of an index.
+`relation.kind` is the JPA association kind — `oneToOne`, `manyToOne`, `oneToMany`, `manyToMany` —
+not a lossy `one`/`many`, because ownership matters for writes. A federated target is an arbitrary
+string that may not be a local model: emit `local: false` with the federation descriptor and do not
+invent a schema for it.
 
-### Operations
+Type mapping must be normative and finite: map Java `TypeMirror` to the listed contract types,
+including primitives, wrappers, `String`, `UUID`, temporal types, enums, arrays, collections, maps
+and Jackson JSON types. Emit `unknown` rather than a Java fully-qualified name.
 
-`list`, `get`, `create`, `update`, `remove`, plus custom operation names. A custom operation carries
-`"custom": true` and a `method`, because these are not CRUD and must not be generated as CRUD.
+**Inherited fields are required.** The existing relationship scans use `getEnclosedElements()`, which
+excludes `BaseModel` fields. Descriptor extraction must walk the superclass chain up to `BaseModel`
+and define shadowing order, or the artifact will omit `id`, the audit fields and `version` — the very
+fields a generated client needs.
 
-### Errors
+**Searchable/sortable are opt-in.** No annotation or configuration declares them today, and the
+repository accepts arbitrary field strings. Emit `false` for every field unless a new explicit
+annotation or configuration says otherwise. Do not mark `createdAt` sortable merely because it is the
+default sort: an implementation default is not a published capability.
 
-`errors.shape` is `"apized"` (`{errors:[{message,field,...}]}`) or `"micronaut"`
-(`{message, ...}`). This is what lets a shared error model normalize both dialects instead of every
-app parsing strings.
+### `errors`
+
+`"shape"` is `"unspecified"` in v1. The processor cannot inspect effective runtime exception mapping,
+and applications can register their own handlers, filters or proxies. Declare a concrete shape only
+after a versioned, framework-owned error DTO exists; until then any emitted value is documentation,
+not a guarantee, and a client must not rely on it for parsing.
 
 ## Consumer requirements
 
 A conforming generator:
 
-1. Rejects an unsupported `contractVersion` major, and ignores unknown properties.
-2. Emits types from `models[].fields`, keeping `readOnly`, `required` and `version` distinctions
-   rather than flattening every field into one optional shape.
+1. Rejects an unsupported `contractVersion` major; ignores unknown properties.
+2. Derives response, create and update types from the field flags — omitting non-`writable` fields
+   from create and update, making create fields required only when declared, making every update
+   field optional, and including `version` when it is flagged.
 3. Emits resource descriptors carrying `path`, `operations`, `scopes` and `maxPageSize`.
-4. Builds query capabilities from `query` and per-field flags only. It must refuse to emit nested
-   search or sort when `nested` is `"unsupported"`, even if the server would accept the string.
-5. Never emits a query builder from relationship metadata alone.
-6. Treats generated output as reviewable source, not a hidden build step.
+4. Builds query capability from `query` and per-field flags only. When `nested` is `"unsupported"`,
+   a nested predicate or sort must be **inexpressible in the generated types**, not merely rejected
+   at runtime.
+5. Never derives a query builder from relationship metadata, and never treats `expandable` as
+   filterable.
+6. Treats generated output as reviewable source with deterministic ordering, not a hidden build step.
 
 ## Golden-file testing
 
-The emitter must ship checked-in fixtures per engine and version, and the generator must have tests
-that fail when the artifact changes shape. A silent contract change that alters generated types is
-exactly the drift this artifact exists to prevent.
+Per engine and version, load the generated artifact from the test runtime classpath and compare it to
+a checked-in fixture structurally (canonicalised JSON), not byte-for-byte pretty output, unless the
+writer deliberately sorts models and fields. The fixtures — not this document — are the authority on
+paging index base, default page size and operator tokens.
