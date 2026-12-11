@@ -67,10 +67,17 @@ jobs:
             [ "$private" = "true" ] && continue
             found=false
             for attempt in $(seq 1 20); do
+              # Metadata appears before the artifact is served: a version can resolve while its
+              # tarball still 404s, which makes an install fail for anyone who resolves by tag. Check
+              # the tarball itself, not just the version entry.
               if npm view "$name@${GITHUB_REF_NAME}" version --registry=https://registry.npmjs.org >/dev/null 2>&1; then
-                echo "$name@${GITHUB_REF_NAME} is available"
-                found=true
-                break
+                tarball=$(npm view "$name@${GITHUB_REF_NAME}" dist.tarball --registry=https://registry.npmjs.org 2>/dev/null)
+                if [ -n "$tarball" ] && curl -fsS -o /dev/null "$tarball"; then
+                  echo "$name@${GITHUB_REF_NAME} is available, tarball included"
+                  found=true
+                  break
+                fi
+                echo "waiting for the $name@${GITHUB_REF_NAME} tarball to be served"
               fi
               echo "waiting for $name@${GITHUB_REF_NAME} to appear (attempt ${attempt}/20)"
               sleep 30
