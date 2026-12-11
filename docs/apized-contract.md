@@ -1,7 +1,14 @@
 # Apized contract artifact
 
-A machine-readable description of an Apized application's **generated API surface**, emitted at
-**compile time** by the Apized annotation processor, consumed by client code generators.
+> **Scope correction.** The supported input is whatever machine-readable spec a **running server
+> already exposes** — OpenAPI produced by the application's own engine processor. Changing the Apized
+> server to emit a richer artifact is explicitly **out of scope**: the `apized` repository is not to be
+> modified for this. This document is retained as the target shape a generator would prefer, and as
+> the list of facts OpenAPI does *not* provide (query grammar, per-field capabilities, page limits),
+> which a generator must therefore treat as unsupported or configure explicitly rather than invent.
+
+A machine-readable description of an Apized application's **generated API surface**, consumed by
+client code generators.
 
 This exists because Apized publishes no contract. OpenAPI served by a Micronaut application comes
 from that application adding the Micronaut processor; it describes controller signatures but not

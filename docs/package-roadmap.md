@@ -84,6 +84,12 @@ Both apps hand-maintain server contracts, and both show drift risk:
   declarations; overlapping but deliberately distinct types (`Favourite`, `ViviLocation`,
   `SearchLocation`) that must not be conflated.
 
+**Apized does not own a published contract, and will not be changed to provide one.** The supported
+input is the OpenAPI document a running application already exposes through its engine's processor.
+Generating from it yields types and route signatures; it does not yield query grammar, per-field
+capabilities or page limits, so a generator must mark those unsupported or accept them as explicit
+configuration. Do not propose server-side work for this.
+
 **Apized does not own a published contract.** This corrects an earlier assumption in this document:
 `vivi-server` serving OpenAPI reflects that application adding the Micronaut OpenAPI annotation
 processor and a static-resource mapping, not an Apized feature. The Apized cores depend only on
