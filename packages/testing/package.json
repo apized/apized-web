@@ -1,6 +1,6 @@
 {
   "name": "@apized/testing",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "description": "Test helpers for Apized clients: a recording fake transport, page builders and request assertions",
   "repository": {
     "type": "git",
@@ -27,10 +27,10 @@
     "test": "bun run build && node --test test/*.test.mjs"
   },
   "peerDependencies": {
-    "@apized/client": "0.1.9"
+    "@apized/client": "0.1.10"
   },
   "devDependencies": {
-    "@apized/client": "0.1.9",
+    "@apized/client": "0.1.10",
     "@types/node": "^22.10.2",
     "typescript": "^5.6.3"
   }
