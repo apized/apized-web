@@ -25,14 +25,30 @@ while (field.contains(".")) {
 }
 ```
 
-### Failure 1: `a.b.c` is evaluated as `a.b`
+### Failure 1: `a.b.c` is evaluated as `a.b` (reproduced)
 
 `field` is reassigned to `split.get(1)`, which never contains a dot, so the loop exits after one pass.
-The result is that `a.b.c`, `a.b.c.d` and `a.b` are all identical queries. The caller asked for `c` on
-the entity related through `a.b`; the server filters `b` on the entity related through `a`.
+`a.b.c`, `a.b.c.d` and `a.b` are all identical queries. The caller asked for `c` on the entity related
+through `a.b`; the server filters `b` on the entity related through `a`.
 
-This is not a rejected request. It is a valid-looking query against a **different property on a
-different type**, answered with a 200 and rows the caller did not ask for.
+**Reproduced against a live Micronaut test context** (temporary probe, reverted):
+
+```
+one-hop  billing.companyName='Oganization A LTD'          => [Org A]
+two-hop  billing.address.city='City A'                    => BadRequestException: Invalid relationship identifier 'City A'
+two-hop  billing.address.line1='Org A line 1'             => BadRequestException: Invalid relationship identifier 'Org A line 1'
+three-seg billing.companyName.doesNotExist='Oganization A LTD' => [Org A]
+three-seg billing.companyName.doesNotExist='NOPE'              => []
+```
+
+So the outcome depends on what the truncated path lands on:
+
+- **Truncation ends in a relation** — the relation's value is validated as an identifier, so the
+  request fails loudly with `BadRequestException`. Annoying, but safe.
+- **Truncation ends in a scalar** — no identifier validation fires, the extra segments are silently
+  discarded, and the request **succeeds against a different filter**. `billing.companyName.doesNotExist`
+  is answered as `billing.companyName`. That is the dangerous case: a 200 with rows the caller did not
+  ask for.
 
 ### Not a failure: an unknown first segment skips the predicate
 
@@ -115,6 +131,9 @@ if (split.length == 2) {
 }
 ```
 
+> Because some truncations throw and others silently mis-answer, a caller cannot detect the problem
+> from the response. That asymmetry is the strongest argument for Option A over "document it".
+
 ### Option B (later): resolve arbitrary depth
 
 Walk one join per relation segment, continuing `from` from the previous join rather than always from
@@ -143,7 +162,8 @@ patch. Worth doing only if real consumers need depth beyond one.
    behaviour so a later refactor does not silently change it either way.
 
 Test 2 is the assertion that fails today; test 5 exists so the skip behaviour is protected rather than
-left ambiguous.
+left ambiguous. A sixth is worth adding for the reproduced asymmetry: a three-segment path whose middle
+segment is scalar must not return rows (`billing.companyName.doesNotExist='…'` currently does).
 
 ## What this does not fix
 
