@@ -520,13 +520,7 @@ export interface ViewingRegistrationResponse {
 
 /** The body accepted when creating a ViewingRegistration. */
 export interface ViewingRegistrationCreate {
-  cancellationReason: string;
-  cancelledAt: string;
-  createdAt: string;
-  id: string;
   partySize: number;
-  status: 'ATTENDED' | 'CANCELLED_BY_LANDLORD' | 'CANCELLED_BY_TENANT' | 'CONFIRMED' | 'NOT_SUITABLE' | 'NO_SHOW' | 'SUITABLE' | 'WAITLISTED';
-  updatedAt: string;
   viewingId: string;
 }
 
@@ -535,13 +529,7 @@ export interface ViewingRegistrationCreate {
  * Every writable property is optional unless the contract declares requiredOnUpdate.
  */
 export interface ViewingRegistrationUpdate {
-  cancellationReason?: string;
-  cancelledAt?: string;
-  createdAt?: string;
-  id?: string;
   partySize?: number;
-  status?: 'ATTENDED' | 'CANCELLED_BY_LANDLORD' | 'CANCELLED_BY_TENANT' | 'CONFIRMED' | 'NOT_SUITABLE' | 'NO_SHOW' | 'SUITABLE' | 'WAITLISTED';
-  updatedAt?: string;
   viewingId?: string;
 }
 

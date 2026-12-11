@@ -64,3 +64,16 @@ node packages/codegen/dist/cli.js --openapi packages/codegen/test/fixtures/opena
 Nine routes are therefore reported as skipped rather than turned into models: the seven custom
 endpoints listed above plus the two nested `cancellation` actions. Run the CLI to see each path with
 its reason.
+
+## Writability comes from the request bodies
+
+A field is writable only when a request body accepts it. `readOnly` remains authoritative, and a
+route that declares no request body at all falls back to the `readOnly` flags with a reported note.
+
+This is what keeps `/viewing-registrations` honest: its response carries `cancellationReason`,
+`cancelledAt`, `status` and the audit fields, but `AuthenticatedViewingRegistrationRequest` and
+`UpdateViewingRegistrationRequest` accept none of them, so the generated create and update bodies no
+longer offer fields the server would ignore. Those fields stay readable.
+
+Because the contract records a single `writable` flag, a field accepted by only one of the two bodies
+stays writable and is reported in a note rather than being dropped from both.

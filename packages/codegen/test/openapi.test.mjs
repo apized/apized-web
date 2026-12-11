@@ -299,6 +299,41 @@ test('paging defaults and the page cap come from the document', () => {
   for (const candidate of adapted.models) assert.equal(candidate.maxPageSize, undefined);
 });
 
+test('writability is narrowed by the declared request bodies', () => {
+  const adapted = contract();
+  const viewingRegistration = model(adapted, 'ViewingRegistration');
+  const field = name => viewingRegistration.fields.find(candidate => candidate.name === name);
+
+  // The response carries fields the request bodies do not accept. A generated create or update body that
+  // offered them would invite writes the server ignores or rejects.
+  for (const name of ['cancellationReason', 'cancelledAt', 'status', 'createdAt', 'updatedAt']) {
+    const candidate = field(name);
+    assert.equal(candidate.readable, true, `${name} is still readable`);
+    assert.equal(candidate.writable, false, `${name} appears in no request body, so it is not writable`);
+  }
+  assert.equal(field('partySize').writable, true);
+  assert.equal(field('partySize').requiredByDeclaredConstraint, true, 'required comes from the create body');
+
+  // Models whose request body is the entity itself stay exact.
+  const advert = model(adapted, 'Advert');
+  assert.equal(advert.fields.find(candidate => candidate.name === 'title').writable, true);
+  assert.equal(advert.fields.find(candidate => candidate.name === 'id').writable, false);
+
+  const notes = adaptOpenApiDocument(document()).notes;
+  assert.ok(
+    notes.some(note => note.includes('appear only in responses and in no request body')),
+    'the narrowed fields are reported rather than silently dropped',
+  );
+});
+
+test('a route with no request body keeps the readOnly reading and says so', () => {
+  const notes = adaptOpenApiDocument(document()).notes;
+  assert.ok(
+    notes.some(note => note.includes('no operation declares a request body')),
+    'falling back to readOnly is reported, not silent',
+  );
+});
+
 test('capabilities are never claimed and no query helper is generated', () => {
   const adapted = contract();
   for (const candidate of adapted.models) {

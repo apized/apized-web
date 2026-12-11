@@ -449,6 +449,29 @@ interface EntitySchema {
  * A page wrapper and a bare array are unwrapped, because a model's field list comes from the entity
  * rather than from the envelope it arrives in.
  */
+/**
+ * The JSON request body schema an operation declares, if any.
+ *
+ * This is the document's only statement about what a caller may send. A field that appears in a
+ * response but in no request body is not writable through the generated client, even though
+ * `readOnly` does not say so — that is how a route whose request body is narrower than its response
+ * (a cancellation reason carried by a separate route, for example) keeps its generated bodies honest.
+ */
+function requestBodySchema(root: JsonObject, operation: JsonObject | undefined, location: string): JsonObject | undefined {
+  if (operation === undefined) return undefined;
+  const declared = operation.requestBody;
+  if (declared === undefined) return undefined;
+  const body = asObject(resolveSchema(root, asObject(declared, `${location}.requestBody`), `${location}.requestBody`).schema, `${location}.requestBody`);
+  const content = body.content;
+  if (content === undefined) return undefined;
+  const media = asObject(content, `${location}.requestBody.content`);
+  const json = media['application/json'];
+  if (json === undefined) return undefined;
+  const entry = asObject(json, `${location}.requestBody.content.application/json`);
+  if (entry.schema === undefined) return undefined;
+  return asObject(entry.schema, `${location}.requestBody.content.application/json.schema`);
+}
+
 function entityOf(root: JsonObject, schema: JsonObject, location: string): EntitySchema {
   const resolved = resolveSchema(root, schema, location);
   if (isPageWrapper(root, resolved.schema, location)) {
@@ -792,12 +815,68 @@ function servedPath(segments: string[], location: string): { path: string; scope
   return { path: rendered.join('/'), scopes };
 }
 
-function buildFields(root: JsonObject, entity: EntitySchema, location: string): JsonObject[] {
+/**
+ * Whether a field can appear in a create or update body.
+ *
+ * `readOnly` remains authoritative. Otherwise a field is writable when at least one declared request
+ * body accepts it, because the contract records one `writable` flag and create and update may differ.
+ * When a route declares no request body at all, the document says nothing about sending data, so the
+ * previous `readOnly`-only reading is kept and the gap is reported rather than silently narrowing every
+ * field to read-only.
+ */
+function isWritable(name: string, schema: JsonObject, basis: WritabilityBasis | undefined, observations: WritabilityObservations): boolean {
+  if (schema.readOnly === true) {
+    if (basis && (basis.create?.has(name) || basis.update?.has(name))) observations.conflicts.push(name);
+    return false;
+  }
+  if (!basis || (!basis.create && !basis.update)) return true;
+  const inCreate = basis.create?.has(name) === true;
+  const inUpdate = basis.update?.has(name) === true;
+  if (inCreate && inUpdate) return true;
+  if (inCreate || inUpdate) {
+    if (basis.create && basis.update) observations.oneSided.push(name);
+    return true;
+  }
+  observations.responseOnly.push(name);
+  return false;
+}
+
+/** Collected per model so a wide response schema produces one note instead of one per field. */
+interface WritabilityObservations {
+  responseOnly: string[];
+  oneSided: string[];
+  conflicts: string[];
+}
+
+function reportWritability(basis: WritabilityBasis, observations: WritabilityObservations, notes: AdapterNote[]): void {
+  if (observations.responseOnly.length > 0) {
+    notes.push(`${basis.location}: ${observations.responseOnly.sort().join(', ')} appear only in responses and in no request body, so they are treated as read-only.`);
+  }
+  if (observations.oneSided.length > 0) {
+    notes.push(`${basis.location}: ${observations.oneSided.sort().join(', ')} are accepted by only one of the create and update request bodies, so they are treated as writable.`);
+  }
+  if (observations.conflicts.length > 0) {
+    notes.push(`${basis.location}: ${observations.conflicts.sort().join(', ')} are marked readOnly yet appear in a request body; treated as read-only.`);
+  }
+}
+
+interface WritabilityBasis {
+  /** Property names the create request body accepts, when the route declares one. */
+  create?: Set<string>;
+  /** Property names the update request body accepts, when the route declares one. */
+  update?: Set<string>;
+  /** `required` from the create request body, when one exists. */
+  createRequired?: Set<string>;
+  location: string;
+}
+
+function buildFields(root: JsonObject, entity: EntitySchema, location: string, basis?: WritabilityBasis, notes?: AdapterNote[]): JsonObject[] {
   const merged = mergeSchema(root, entity.schema, location);
   if (merged.properties.size === 0) {
     fail(location, `the schema for "${entity.name}" declares no properties, so the model would have no fields`);
   }
 
+  const observations: WritabilityObservations = { responseOnly: [], oneSided: [], conflicts: [] };
   const fields: JsonObject[] = [];
   for (const [name, schema] of merged.properties) {
     const fieldLocation = `${location}.properties.${name}`;
@@ -811,9 +890,9 @@ function buildFields(root: JsonObject, entity: EntitySchema, location: string): 
     const field: JsonObject = {
       name,
       type: mapped.type,
-      requiredByDeclaredConstraint: merged.required.has(name),
+      requiredByDeclaredConstraint: basis?.createRequired?.has(name) ?? merged.required.has(name),
       readable: true,
-      writable: schema.readOnly !== true,
+      writable: isWritable(name, schema, basis, observations),
       // Never inferred, and never by name: OpenAPI cannot express "this is the `@Version` token", and a
       // field called `version` may be ordinary data. Claiming it would change which bodies the
       // generator emits — the token would appear in updates but leave create — so every model here
@@ -830,6 +909,7 @@ function buildFields(root: JsonObject, entity: EntitySchema, location: string): 
     if (mapped.items !== undefined) field.items = mapped.items;
     fields.push(field);
   }
+  if (basis && notes) reportWritability(basis, observations, notes);
   return fields;
 }
 
@@ -840,6 +920,7 @@ interface ModelDraft {
   operations: { kind: string; method: string }[];
   entity: EntitySchema;
   location: string;
+  basis?: WritabilityBasis;
 }
 
 /**
@@ -905,6 +986,24 @@ export function adaptOpenApiDocument(document: unknown): OpenApiAdaptation {
     const entity = entityOf(root, source.schema, source.location);
     const { path: served, scopes } = servedPath(group.segments, routePath);
 
+    // What each operation accepts. A field absent from every request body is not writable, which is how
+    // a response field carried by a separate custom route stays out of the generated bodies.
+    const createBody = requestBodySchema(root, createOperation, createLocation);
+    const updateBody = requestBodySchema(root, item.get('update'), `paths["${routePath}/{${ITEM_PARAMETER}}"].put`);
+    const createProperties = createBody === undefined ? undefined : mergeSchema(root, createBody, createLocation).properties;
+    const updateProperties = updateBody === undefined ? undefined : mergeSchema(root, updateBody, `paths["${routePath}/{${ITEM_PARAMETER}}"].put`).properties;
+    if (createProperties === undefined && updateProperties === undefined) {
+      notes.push(`${routePath}: no operation declares a request body, so write access falls back to the readOnly flags the document states.`);
+    }
+    const basis = createProperties === undefined && updateProperties === undefined
+      ? undefined
+      : {
+        create: createProperties === undefined ? undefined : new Set(createProperties.keys()),
+        update: updateProperties === undefined ? undefined : new Set(updateProperties.keys()),
+        createRequired: createBody === undefined ? undefined : mergeSchema(root, createBody, createLocation).required,
+        location: routePath,
+      };
+
     const operations: { kind: string; method: string }[] = [];
     if (collection.has('list')) operations.push({ kind: 'list', method: 'GET' });
     if (collection.has('create')) operations.push({ kind: 'create', method: 'POST' });
@@ -919,6 +1018,7 @@ export function adaptOpenApiDocument(document: unknown): OpenApiAdaptation {
       operations,
       entity,
       location: source.location,
+      basis,
     });
 
     if (listOperation !== undefined && group.collection !== undefined) {
@@ -946,7 +1046,7 @@ export function adaptOpenApiDocument(document: unknown): OpenApiAdaptation {
       controller: true,
       operations: draft.operations,
       scopes: draft.scopes,
-      fields: buildFields(root, draft.entity, draft.location),
+      fields: buildFields(root, draft.entity, draft.location, draft.basis, notes),
     })),
   };
 
