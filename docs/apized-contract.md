@@ -114,6 +114,13 @@ list for service- or repository-only models.
 }
 ```
 
+When `nested` is `"supported"`, the **first** segment of a search or sort path must be a field that
+declares a `relation`; a scalar field is never a traversal head. Selection wildcards (`field.*`,
+`*`) likewise apply only to fields flagged `expandable`. Widen nothing on the strength of a scalar's
+presence. A generated runtime guard may still reject malformed path segments that TypeScript template
+literals cannot describe, so generated documentation must not claim the types and runtime accept
+exactly the same strings.
+
 `nested` means **dotted top-level list predicate and sort paths** specifically. It is distinct from
 the nested object trees the serializer accepts when expanding relations, which this field does not
 describe. It must be `"unsupported"` for search and sort until the server fixes the traversal bugs
@@ -174,6 +181,10 @@ artifact cannot express nullability and claiming presence would invent a guarant
 describes creation, not response presence. For updates, a field is required only when
 `requiredOnUpdate: true` is declared, and otherwise every field is optional.
 
+A `version` field flagged `version: true` but not `writable` is excluded from the create body and
+included in the update body: it is server-assigned on creation and submitted as a precondition on
+update.
+
 A writable relation field is typed as the target's response type or a minimal `{ id }` reference;
 federated targets stay `unknown` plus the federation descriptor rather than a fabricated schema.
 
@@ -198,12 +209,18 @@ default sort: an implementation default is not a published capability.
 
 ### `errors`
 
-`"shape"` is `"unspecified"` in v1. The processor cannot inspect effective runtime exception mapping,
+`"shape"` is `"unspecified"` in v1. Record the value; do **not** emit an error body type for it.
+Field names such as `errors[].message` are not defined by this contract, so generating a DTO would
+invent an interface consumers would start parsing. The processor cannot inspect effective runtime exception mapping,
 and applications can register their own handlers, filters or proxies. Declare a concrete shape only
 after a versioned, framework-owned error DTO exists; until then any emitted value is documentation,
 not a guarantee, and a client must not rely on it for parsing.
 
 ## Consumer requirements
+
+Validation must also refuse inconsistencies that span models or exceed a limit: two models
+declaring the same served `path`, and a model whose `maxPageSize` is below the grammar's
+`defaultPageSize`. An empty `models` array is valid — an application may expose no `@Apized` models.
 
 A conforming generator:
 
