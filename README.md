@@ -91,6 +91,21 @@ The scope keys must match the descriptor's declared scopes exactly, so a missing
 
 When using field selection, provide an explicit result type to `list<Result>()` or `get<Result>()` reflecting the fields actually requested. Updates send only the provided body; include the version where appropriate. HTTP errors throw `ApiError` with HTTP status and parsed JSON or text body. Successful reads and writes expecting a body throw `ResponseError` on empty or malformed JSON; DELETE accepts an empty body. Network and abort errors propagate unchanged. The caller owns authentication, CSRF/CORS policy and authorization UX; server authorization remains authoritative.
 
+Errors are described once, so an application can react to a status or a field error without matching substrings in a message. `apiProblem(error)` accepts anything a request can throw — an `ApiError`, an abort, a transport failure, even a non-error — and never throws itself:
+
+```ts
+import { apiProblem } from '@apized/client';
+
+try {
+  await employees.create({ name: '' });
+} catch (error) {
+  const problem = apiProblem(error);
+  // { kind: 'http', status: 422, message, messages, fieldErrors: [{ field: 'name', message }] }
+}
+```
+
+Pass `onProblem` to `createClient` to observe every failure in one place. It observes only: the original error is still thrown, and an observer that throws cannot mask it. A 401 is reported as a 401 — deciding that it means "log out" stays the application's job. `kind` is `http`, `network`, `aborted`, `malformed` or `unknown`; `status` is 0 when no response arrived. The body shape is sniffed deterministically (`errors[]` then `message`) unless `errorShape` declares a concrete dialect, in which case sniffing is skipped. `ApiError.body` still exposes exactly what the server sent.
+
 Search values must be nonempty and cannot contain commas or operator characters (`!`, `=`, `~`, `<`, `>`). The inspected server parser identifies operators anywhere in the term and splits on them, so URL encoding alone does not make these values safe. Single-value `<>` (in) and `<!>` (not in) are supported by the client and tested against Micronaut 2.0.6. In that server test, a comma-separated two-value form only applied the first value, so the client rejects comma-containing values; other engines and versions require independent verification. By default the client rejects nested search and sort field paths, because both inspected engines resolve only one relationship hop and can silently drop deeper predicates — failing loudly is the only safe default when the failure mode is a wider result set rather than an error. Allow them per grammar with `nestedPaths: { search: true }` or `{ sort: true }` on the client, or override a single call through `ListOptions.nestedPaths`, and only against a server verified to implement that grammar; a contract artifact declaring `nested: "supported"` is the intended source of that decision. Path validation still applies. Field selection can still drill into relationships regardless. Field selection can still drill into relationships. The client cannot verify whether a root field exists or is a JSON/metadata field; configure application-owned allowlists where appropriate, and never rely on search as an authorization boundary. Do not send untrusted values to metadata/JSON search: the inspected 2.0.6 Micronaut PostgreSQL implementation potentially interpolates them into SQL, including for a root JSON field. Server-side fixes and adversarial tests are necessary.
 
 ## Codegen

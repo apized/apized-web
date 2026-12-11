@@ -27,6 +27,16 @@ export interface ClientOptions {
    * may override either flag through `ListOptions.nestedPaths`.
    */
   nestedPaths?: NestedPaths;
+  /**
+   * Observe every failed request as a normalised problem. Observation only: the original error is
+   * still thrown, because a hook that can swallow a failure turns it into a silently empty screen.
+   */
+  onProblem?: (problem: ApiProblem) => void;
+  /**
+   * How the server describes errors. `unspecified`, the default, sniffs the body deterministically.
+   * Pass a concrete shape only when a server is known to always use it.
+   */
+  errorShape?: ErrorShape;
 }
 
 /** The route kinds an Apized controller can serve. A descriptor lists the ones this resource has. */
@@ -97,6 +107,79 @@ export class ResponseError extends Error {
     super(`Expected a JSON response from Apized (${status})`);
     this.name = 'ResponseError';
   }
+}
+
+/** How a server describes a failed request. `unspecified` sniffs the body. */
+export type ErrorShape = 'apized' | 'micronaut' | 'unspecified';
+
+/**
+ * A failure described once, so an application can react to a status or a field error without
+ * matching substrings in a message. It deliberately carries no credentials, and no policy: a 401 is
+ * reported as a 401, not as "log out".
+ */
+export interface ApiProblem {
+  kind: 'http' | 'network' | 'aborted' | 'malformed' | 'unknown';
+  /** HTTP status, or 0 when no response was received. */
+  status: number;
+  message: string;
+  messages: string[];
+  fieldErrors: { field: string; message: string }[];
+  cause?: unknown;
+}
+
+function collectMessages(body: unknown, shape: ErrorShape): { messages: string[]; fieldErrors: { field: string; message: string }[] } {
+  const messages: string[] = [];
+  const fieldErrors: { field: string; message: string }[] = [];
+  const add = (message: unknown, field?: unknown): void => {
+    if (typeof message !== 'string' || !message.trim()) return;
+    messages.push(message);
+    if (typeof field === 'string' && field) fieldErrors.push({ field, message });
+  };
+  if (body && typeof body === 'object') {
+    const record = body as Record<string, unknown>;
+    // Apized first: it is the more specific shape, and a body carrying both is an Apized error.
+    if (shape !== 'micronaut' && Array.isArray(record.errors)) {
+      for (const entry of record.errors) {
+        const item = entry && typeof entry === 'object' ? entry as Record<string, unknown> : undefined;
+        add(item?.message, item?.field ?? item?.property);
+      }
+    }
+    if (shape !== 'apized' && typeof record.message === 'string') add(record.message);
+  } else if (typeof body === 'string') {
+    add(body);
+  }
+  return { messages, fieldErrors };
+}
+
+/**
+ * Describe anything a request can throw. Never throws: it accepts an ApiError, a transport failure,
+ * an abort, or a value that is not an error at all, because a normaliser that can fail is worse than
+ * none.
+ */
+export function apiProblem(error: unknown, shape: ErrorShape = 'unspecified'): ApiProblem {
+  if (error instanceof ApiError) {
+    const { messages, fieldErrors } = collectMessages(error.body, shape);
+    return {
+      kind: 'http',
+      status: error.status,
+      message: messages[0] ?? `Request failed (${error.status})`,
+      messages: messages.length ? messages : [`Request failed (${error.status})`],
+      fieldErrors,
+      cause: error,
+    };
+  }
+  if (error instanceof ResponseError) {
+    return { kind: 'malformed', status: error.status, message: 'The server response could not be read as JSON', messages: [], fieldErrors: [], cause: error };
+  }
+  const named = error && typeof error === 'object' ? (error as { name?: unknown }).name : undefined;
+  if (named === 'AbortError') {
+    return { kind: 'aborted', status: 0, message: 'The request was cancelled', messages: [], fieldErrors: [], cause: error };
+  }
+  if (named === 'TypeError') {
+    return { kind: 'network', status: 0, message: 'The request could not be completed', messages: [], fieldErrors: [], cause: error };
+  }
+  const fallback = typeof error === 'string' && error.trim() ? error : 'The request failed';
+  return { kind: 'unknown', status: 0, message: fallback, messages: [], fieldErrors: [], cause: error };
 }
 
 function selectedField(value: string): string {
@@ -282,23 +365,31 @@ export function createClient(config: ClientOptions) {
       const headers = new Headers(typeof config.headers === 'function' ? await config.headers() : config.headers);
       new Headers(options.headers).forEach((value, key) => headers.set(key, value));
       if (body !== undefined && !headers.has('content-type')) headers.set('content-type', 'application/json');
-      const response = await transport(url, { method, headers, signal: options.signal, credentials: config.credentials, body: body === undefined ? undefined : JSON.stringify(body) });
-      let text: string;
       try {
-        text = await response.text();
-      } catch (cause) {
-        if (options.signal?.aborted || (cause instanceof Error && cause.name === 'AbortError')) throw cause;
-        if (!response.ok) throw new ApiError(response.status, undefined, response, { cause });
-        throw cause;
+        const response = await transport(url, { method, headers, signal: options.signal, credentials: config.credentials, body: body === undefined ? undefined : JSON.stringify(body) });
+        let text: string;
+        try {
+          text = await response.text();
+        } catch (cause) {
+          if (options.signal?.aborted || (cause instanceof Error && cause.name === 'AbortError')) throw cause;
+          if (!response.ok) throw new ApiError(response.status, undefined, response, { cause });
+          throw cause;
+        }
+        let parsed: unknown = undefined;
+        let validJson = false;
+        if (text) {
+          try { parsed = JSON.parse(text); validJson = true; } catch { parsed = text; }
+        }
+        if (!response.ok) throw new ApiError(response.status, parsed, response);
+        if (expectsBody && !validJson) throw new ResponseError(response.status, text, response);
+        return (expectsBody ? parsed : undefined) as R;
+      } catch (error) {
+        // Report without ever masking the original failure.
+        if (config.onProblem) {
+          try { config.onProblem(apiProblem(error, config.errorShape)); } catch { /* an observer must not change the outcome */ }
+        }
+        throw error;
       }
-      let parsed: unknown = undefined;
-      let validJson = false;
-      if (text) {
-        try { parsed = JSON.parse(text); validJson = true; } catch { parsed = text; }
-      }
-      if (!response.ok) throw new ApiError(response.status, parsed, response);
-      if (expectsBody && !validJson) throw new ResponseError(response.status, text, response);
-      return (expectsBody ? parsed : undefined) as R;
     }
 
     return {

@@ -1,7 +1,8 @@
 # Design: shared error normalization
 
-Status: **proposal, not implemented.** Ranks first on convergent duplication — three unrelated apps
-built the same bridge independently.
+Status: **implemented** in `@apized/client` as `apiProblem` plus the `onProblem` and `errorShape`
+options. Ranks first on convergent duplication — three unrelated apps built the same bridge
+independently.
 
 ## Problem
 

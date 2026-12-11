@@ -39,6 +39,17 @@ client.resource(auditResource, { organization: 'acme' });
 // @ts-expect-error a declared scope cannot be replaced by a different key
 client.resource(auditResource, { organization: 'acme', programme: 'apollo' });
 
+// An object *variable* carrying the required key plus an extra one compiles, because excess-property
+// checking only applies to fresh literals. That is exactly why the runtime guard exists:
+// `descriptors.test.mjs` proves a variable carrying an extra key is rejected at the call, and one
+// carrying exactly the right keys passes.
+const widenedScope: { organization: string; extra: string } = { organization: 'acme', extra: 'x' };
+client.resource(employeeResource, widenedScope);
+// A `Record<string, string>` is *not* accepted: it does not guarantee the required key exists, so the
+// mapped scope type rejects it. Writing `Record<string, string>` here typechecked nothing.
+// @ts-expect-error a Record does not guarantee the required scope key
+client.resource(employeeResource, { organization: 'acme', extra: 'x' } as Record<string, string>);
+
 // ── an unscoped descriptor takes no second argument ──────────────────────────────────────────────
 const organizations = client.resource(organizationResource);
 const organizationsPage: Promise<Page<unknown>> = organizations.list({ pageSize: 100 });
