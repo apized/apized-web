@@ -36,21 +36,30 @@ jobs:
           node -e 'const fs=require("fs"); for (const p of ["client", "react"]) { const v=JSON.parse(fs.readFileSync(`packages/${p}/package.json`)).version; if (v !== process.env.GITHUB_REF_NAME) throw Error(`${p} version ${v} does not match ${process.env.GITHUB_REF_NAME}`); }'
       - run: bun install --frozen-lockfile
       - run: bun run build
-      - name: Publish client
+      - name: Publish packages
+        shell: bash
         run: |
-          if npm view "@apized/client@${GITHUB_REF_NAME}" version --registry=https://registry.npmjs.org >/dev/null 2>&1; then
-            echo "@apized/client@${GITHUB_REF_NAME} is already published; skipping"
-          else
-            npm publish --workspace @apized/client --access public
-          fi
-      - name: Publish React adapter
-        run: |
-          if npm view "@apized/react@${GITHUB_REF_NAME}" version --registry=https://registry.npmjs.org >/dev/null 2>&1; then
-            echo "@apized/react@${GITHUB_REF_NAME} is already published; skipping"
-          else
-            npm publish --workspace @apized/react --access public
-          fi
+          # Publish every non-private workspace package, so a new package under packages/ ships
+          # without editing this workflow. Already-published versions are skipped for safe retries.
+          for manifest in packages/*/package.json; do
+            name=$(node -p "require('./$manifest').name")
+            private=$(node -p "require('./$manifest').private === true")
+            if [ "$private" = "true" ]; then
+              echo "$name is private; skipping"
+              continue
+            fi
+            if npm view "$name@${GITHUB_REF_NAME}" version --registry=https://registry.npmjs.org >/dev/null 2>&1; then
+              echo "$name@${GITHUB_REF_NAME} is already published; skipping"
+            else
+              npm publish --workspace "$name" --access public
+            fi
+          done
       - name: Verify published package versions
+        shell: bash
         run: |
-          npm view "@apized/client@${GITHUB_REF_NAME}" version --registry=https://registry.npmjs.org
-          npm view "@apized/react@${GITHUB_REF_NAME}" version --registry=https://registry.npmjs.org
+          for manifest in packages/*/package.json; do
+            name=$(node -p "require('./$manifest').name")
+            private=$(node -p "require('./$manifest').private === true")
+            [ "$private" = "true" ] && continue
+            npm view "$name@${GITHUB_REF_NAME}" version --registry=https://registry.npmjs.org
+          done

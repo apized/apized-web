@@ -44,7 +44,7 @@ function fixture(name) {
   const dir = join(temp, name);
   const remote = join(temp, `${name}.git`);
   mkdirSync(dir, { recursive: true });
-  for (const path of ['package.json', 'bun.lock', 'scripts/release.mjs', 'packages/client/package.json', 'packages/react/package.json']) {
+  for (const path of ['package.json', 'bun.lock', 'scripts/release.mjs', 'packages/client/package.json', 'packages/react/package.json', 'packages/codegen/package.json']) {
     mkdirSync(dirname(join(dir, path)), { recursive: true });
     copyFileSync(join(root, path), join(dir, path));
   }
@@ -90,12 +90,12 @@ try {
     assert.equal(body.tag_name, expected);
     assert.equal(body.draft, false);
     assert.equal(json(join(dir, 'package.json')).version, expected);
-    for (const name of ['client', 'react']) assert.equal(json(join(dir, `packages/${name}/package.json`)).version, expected);
+    for (const name of ['client', 'react', 'codegen']) assert.equal(json(join(dir, `packages/${name}/package.json`)).version, expected);
     const react = json(join(dir, 'packages/react/package.json'));
     assert.equal(react.peerDependencies['@apized/client'], expected);
     assert.equal(react.devDependencies['@apized/client'], expected);
     const lock = JSON.parse(readFileSync(join(dir, 'bun.lock'), 'utf8').replace(/,\s*([}\]])/g, '$1'));
-    for (const name of ['client', 'react']) assert.equal(lock.workspaces[`packages/${name}`].version, expected);
+    for (const name of ['client', 'react', 'codegen']) assert.equal(lock.workspaces[`packages/${name}`].version, expected);
     assert.equal(lock.workspaces['packages/react'].peerDependencies['@apized/client'], expected);
     assert.equal(lock.workspaces['packages/react'].devDependencies['@apized/client'], expected);
     execFileSync('bun', ['install', '--frozen-lockfile', '--ignore-scripts'], { cwd: dir, stdio: 'pipe' });
