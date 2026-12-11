@@ -579,7 +579,7 @@ function emitQueryConstants(lines: Lines, contract: NormalizedContract): void {
       `/** The first page index on the wire. The generated handlers convert it to their zero-based index. */`,
       `export const pageIndexBase = ${paging.indexBase} as const;`,
       `export const defaultPageSize = ${paging.defaultPageSize} as const;`,
-      `export const maxPageSize = ${paging.maxPageSize} as const;`,
+      ...(paging.maxPageSize === undefined ? [] : [`export const maxPageSize = ${paging.maxPageSize} as const;`]),
       '',
     );
   }

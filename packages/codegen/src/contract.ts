@@ -137,7 +137,8 @@ export interface NormalizedPagingGrammar {
   pageSizeParam: string;
   indexBase: number;
   defaultPageSize: number;
-  maxPageSize: number;
+  /** Absent when the source states no grammar-wide cap. */
+  maxPageSize?: number;
 }
 
 export interface NormalizedQuery {

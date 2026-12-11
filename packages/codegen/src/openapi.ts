@@ -638,7 +638,11 @@ function classifyParameter(root: JsonObject, parameter: JsonObject, location: st
         ? 'index'
         : undefined;
     if (role === undefined) return undefined;
-    return { role, signature: name, param: name, location, schema };
+    // The signature carries everything the paging grammar will state, so two routes that agree on the
+    // name but differ on the default or the bound are refused rather than silently resolved to
+    // whichever route happened to sort first.
+    const shape = `${String(schema.default)}|${String(schema.maximum)}|${String(schema.format)}`;
+    return { role, signature: `${name}|${shape}`, param: name, location, schema };
   }
 
   return undefined;
@@ -663,23 +667,21 @@ function agree(candidates: GrammarCandidate[], role: GrammarCandidate['role']): 
 /**
  * Reads the page-size ceiling.
  *
- * The live document declares no `maximum` on the page-size parameter, while the contract requires the
- * grammar block to state one. Rather than invent a round number, the adapter uses the bound the
- * parameter's own declared integer format implies — a fact about the document's schema, not a guess
- * about the server.
+ * A grammar-wide page cap is emitted only when the document states one via `maximum`. The live
+ * document declares none, and the contract now treats an absent cap as unbounded, so the adapter
+ * reports the absence instead of substituting a number — an invented ceiling would reject requests
+ * the server would happily serve.
  */
-function pageLimit(schema: JsonObject, location: string, notes: AdapterNote[]): number {
+function pageLimit(schema: JsonObject, location: string, notes: AdapterNote[]): number | undefined {
   const maximum = schema.maximum;
   if (maximum !== undefined) return asInteger(maximum, `${location}.schema.maximum`, { min: 1 });
   if (schema.exclusiveMaximum !== undefined) {
     fail(`${location}.schema.exclusiveMaximum`, "an exclusive maximum cannot be expressed as the contract's inclusive maxPageSize");
   }
-  const format = typeof schema.format === 'string' ? schema.format : undefined;
-  const limit = format === 'int32' ? 2 ** 31 - 1 : Number.MAX_SAFE_INTEGER;
   notes.push(
-    `query.paging.maxPageSize is ${limit}: the document states no page cap, so the upper bound of the page-size parameter's declared integer format (${format ?? 'none'}) is used. No per-model cap and no default were copied into it.`,
+    'query.paging.maxPageSize is omitted: the document states no page cap, and the contract treats an absent cap as unbounded rather than inventing one.',
   );
-  return limit;
+  return undefined;
 }
 
 /**

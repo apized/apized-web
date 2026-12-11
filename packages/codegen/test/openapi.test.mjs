@@ -287,12 +287,15 @@ test('paging defaults and the page cap come from the document', () => {
   assert.equal(paging.pageSizeParam, 'pageSize');
   assert.equal(paging.indexBase, 1, 'the index base is the schema default, not an assumption');
   assert.equal(paging.defaultPageSize, 50, 'the default page size is the schema default, not an assumption');
-  // The document states no page cap. The contract requires one, so the parameter's own declared
-  // integer format supplies the bound instead of a round number.
-  assert.equal(paging.maxPageSize, 2 ** 31 - 1);
+  // The document states no page cap, so none is emitted. An absent cap means unbounded; inventing the
+  // parameter's integer-format bound would reject page sizes the server would happily serve.
+  assert.equal(paging.maxPageSize, undefined);
+  assert.ok(
+    adaptOpenApiDocument(document()).notes.some(note => note.includes('maxPageSize is omitted')),
+    'the absence of a page cap is reported rather than silently dropped',
+  );
 
-  // The cap is not copied from the default, and no per-model cap is invented.
-  assert.notEqual(paging.maxPageSize, paging.defaultPageSize);
+  // No per-model cap is invented either.
   for (const candidate of adapted.models) assert.equal(candidate.maxPageSize, undefined);
 });
 
@@ -384,7 +387,9 @@ test('an operator name with no wire operator fails loudly', () => {
 
 test('a missing page default fails loudly instead of assuming one', () => {
   const mutated = synthetic();
-  delete mutated.paths['/widgets'].get.parameters.find(parameter => parameter.name === 'page').schema.default;
+  for (const path of ['/widgets', '/gadgets']) {
+    delete mutated.paths[path].get.parameters.find(parameter => parameter.name === 'page').schema.default;
+  }
   assert.throws(
     () => adaptOpenApi(mutated),
     (error) => {
@@ -393,6 +398,12 @@ test('a missing page default fails loudly instead of assuming one', () => {
       return true;
     },
   );
+});
+
+test('routes that disagree about the paging defaults are refused', () => {
+  const mutated = synthetic();
+  mutated.paths['/gadgets'].get.parameters.find(parameter => parameter.name === 'pageSize').schema.default = 100;
+  assert.throws(() => adaptOpenApi(mutated), /the contract has one grammar block per role/);
 });
 
 test('routes that disagree about a query parameter are refused', () => {

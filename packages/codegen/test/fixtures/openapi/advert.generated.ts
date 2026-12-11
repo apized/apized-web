@@ -43,7 +43,6 @@ export const pageSizeParam = 'pageSize' as const;
 /** The first page index on the wire. The generated handlers convert it to their zero-based index. */
 export const pageIndexBase = 1 as const;
 export const defaultPageSize = 50 as const;
-export const maxPageSize = 2147483647 as const;
 
 /**
  * The artifact declares its error shape 'unspecified'.

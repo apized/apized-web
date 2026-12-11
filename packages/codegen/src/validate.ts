@@ -244,14 +244,18 @@ function parsePaging(value: unknown): NormalizedPagingGrammar | undefined {
     pageSizeParam: asString(required(record, 'pageSizeParam', 'query.paging'), 'query.paging.pageSizeParam'),
     indexBase: asInteger(required(record, 'indexBase', 'query.paging'), 'query.paging.indexBase', { min: 1 }),
     defaultPageSize: asInteger(required(record, 'defaultPageSize', 'query.paging'), 'query.paging.defaultPageSize', { min: 1 }),
-    maxPageSize: asInteger(required(record, 'maxPageSize', 'query.paging'), 'query.paging.maxPageSize', { min: 1 }),
   };
-  if (paging.defaultPageSize > paging.maxPageSize) {
-    fail(
-      'inconsistent',
-      'query.paging.defaultPageSize',
-      `defaultPageSize ${paging.defaultPageSize} exceeds maxPageSize ${paging.maxPageSize}`,
-    );
+  // A grammar-wide cap is optional: a source that states none is unbounded, and inventing a number
+  // would put a fabricated limit in front of every caller.
+  if (Object.hasOwn(record, 'maxPageSize') && record.maxPageSize !== undefined) {
+    paging.maxPageSize = asInteger(record.maxPageSize, 'query.paging.maxPageSize', { min: 1 });
+    if (paging.defaultPageSize > paging.maxPageSize) {
+      fail(
+        'inconsistent',
+        'query.paging.defaultPageSize',
+        `defaultPageSize ${paging.defaultPageSize} exceeds maxPageSize ${paging.maxPageSize}`,
+      );
+    }
   }
   return paging;
 }
@@ -496,7 +500,7 @@ function parseModel(
 
   if (Object.hasOwn(record, 'maxPageSize') && record.maxPageSize !== undefined) {
     model.maxPageSize = asInteger(record.maxPageSize, `${path}.maxPageSize`, { min: 1 });
-    if (paging && model.maxPageSize > paging.maxPageSize) {
+    if (paging?.maxPageSize !== undefined && model.maxPageSize > paging.maxPageSize) {
       fail(
         'inconsistent',
         `${path}.maxPageSize`,
