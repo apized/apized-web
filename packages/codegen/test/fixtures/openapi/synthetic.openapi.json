@@ -1,0 +1,157 @@
+{
+  "openapi": "3.0.1",
+  "info": {
+    "title": "Synthetic adapter probe (not a server snapshot)",
+    "description": "Hand-written, deliberately tiny document used only to test how the OpenAPI adapter reacts to input it must refuse. It is not a snapshot of any application, and no path, schema or value here is evidence about a real server. The checked-in live snapshot lives in advert.openapi.yml.",
+    "version": "0.0.0-synthetic"
+  },
+  "paths": {
+    "/widgets": {
+      "get": {
+        "operationId": "List Widgets",
+        "parameters": [
+          { "name": "sort", "in": "query", "explode": false, "schema": { "type": "array", "items": { "$ref": "#/components/schemas/SortTerm" } } },
+          { "name": "search", "in": "query", "explode": false, "schema": { "type": "array", "items": { "$ref": "#/components/schemas/SearchTerm" } } },
+          { "name": "page", "in": "query", "explode": false, "schema": { "type": "integer", "format": "int32", "default": 1 } },
+          { "name": "pageSize", "in": "query", "explode": false, "schema": { "type": "integer", "format": "int32", "default": 20 } }
+        ],
+        "responses": {
+          "200": { "description": "ok", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Page_Widget_" } } } }
+        }
+      },
+      "post": {
+        "operationId": "Create Widget",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Widget" } } } },
+        "responses": {
+          "200": { "description": "ok", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Widget" } } } }
+        }
+      }
+    },
+    "/widgets/{id}": {
+      "get": {
+        "operationId": "Get Widget",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": {
+          "200": { "description": "ok", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Widget" } } } }
+        }
+      },
+      "put": {
+        "operationId": "Update Widget",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Widget" } } } },
+        "responses": {
+          "200": { "description": "ok", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Widget" } } } }
+        }
+      },
+      "delete": {
+        "operationId": "Delete Widget",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": { "200": { "description": "ok", "content": { "application/json": { "schema": { "type": "object" } } } } }
+      }
+    },
+    "/gadgets": {
+      "get": {
+        "operationId": "List Gadgets",
+        "parameters": [
+          { "name": "sort", "in": "query", "explode": false, "schema": { "type": "array", "items": { "$ref": "#/components/schemas/SortTerm" } } },
+          { "name": "search", "in": "query", "explode": false, "schema": { "type": "array", "items": { "$ref": "#/components/schemas/SearchTerm" } } },
+          { "name": "page", "in": "query", "explode": false, "schema": { "type": "integer", "format": "int32", "default": 1 } },
+          { "name": "pageSize", "in": "query", "explode": false, "schema": { "type": "integer", "format": "int32", "default": 20 } }
+        ],
+        "responses": {
+          "200": { "description": "ok", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Page_Gadget_" } } } }
+        }
+      }
+    },
+    "/widgets/{id}/sparkle": {
+      "post": {
+        "operationId": "sparkle",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": { "200": { "description": "ok", "content": { "application/json": { "schema": { "type": "object" } } } } }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Widget": {
+        "type": "object",
+        "required": ["label"],
+        "allOf": [
+          { "$ref": "#/components/schemas/BaseModel" },
+          {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string", "format": "uuid", "readOnly": true },
+              "label": { "type": "string" },
+              "kind": { "$ref": "#/components/schemas/WidgetKind" },
+              "tags": { "type": "array", "items": { "type": "string" } },
+              "metadata": { "type": "object", "additionalProperties": { "type": "object" } }
+            }
+          }
+        ]
+      },
+      "Gadget": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "format": "uuid", "readOnly": true },
+          "name": { "type": "string" }
+        }
+      },
+      "WidgetKind": {
+        "type": "string",
+        "enum": ["ROUND", "SQUARE"]
+      },
+      "BaseModel": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "format": "uuid", "readOnly": true },
+          "version": { "type": "integer", "format": "int64" },
+          "createdAt": { "type": "string", "format": "date-time", "readOnly": true }
+        }
+      },
+      "Page_Widget_": {
+        "type": "object",
+        "properties": {
+          "content": { "type": "array", "items": { "$ref": "#/components/schemas/Widget" } },
+          "page": { "type": "integer" },
+          "pageSize": { "type": "integer" },
+          "total": { "type": "integer" },
+          "totalPages": { "type": "integer" }
+        }
+      },
+      "Page_Gadget_": {
+        "type": "object",
+        "properties": {
+          "content": { "type": "array", "items": { "$ref": "#/components/schemas/Gadget" } },
+          "page": { "type": "integer" },
+          "pageSize": { "type": "integer" },
+          "total": { "type": "integer" },
+          "totalPages": { "type": "integer" }
+        }
+      },
+      "SearchTerm": {
+        "type": "object",
+        "properties": {
+          "field": { "type": "string" },
+          "op": { "$ref": "#/components/schemas/SearchOperation" },
+          "value": { "type": "object" }
+        }
+      },
+      "SearchOperation": {
+        "type": "string",
+        "enum": ["eq", "ne"]
+      },
+      "SortTerm": {
+        "type": "object",
+        "properties": {
+          "field": { "type": "string" },
+          "direction": { "$ref": "#/components/schemas/SortDirection" }
+        }
+      },
+      "SortDirection": {
+        "type": "string",
+        "enum": ["asc", "desc"]
+      }
+    }
+  }
+}

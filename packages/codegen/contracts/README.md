@@ -14,6 +14,12 @@ bun run --filter @apized/codegen build
 node packages/codegen/dist/cli.js --contract contracts/<file>.json --stdout
 ```
 
+An OpenAPI document is accepted as well, and is adapted into the same contract first:
+
+```sh
+node packages/codegen/dist/cli.js --openapi <application>.openapi.json --stdout
+```
+
 Reviewed output is what makes this useful. Generation succeeding only means the artifact is
 well-formed, not that it describes the API correctly — in particular, check that the served `path`,
 the `operations` list, and the field capabilities match what the application actually does before

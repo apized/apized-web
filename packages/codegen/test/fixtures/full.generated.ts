@@ -353,7 +353,7 @@ export type OrganizationRef = OrganizationResponse | { id: string };
 
 /**
  * A Skill as the server returns it.
- * Only the id and the version token are required; everything else is optional because the
+ * Only the id is required; everything else is optional because the
  * artifact cannot express nullability or guarantee that a property is present.
  */
 export interface SkillResponse {

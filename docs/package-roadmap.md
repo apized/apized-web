@@ -121,6 +121,16 @@ Two options, in order of cost:
 with conservative Apized extensions. Do not ship a query builder derived from relationship metadata
 alone.
 
+**Done, without a new package.** `@apized/codegen` now accepts the OpenAPI document directly
+(`--openapi`, or `adaptOpenApi`/`generateSourceFromOpenApi`), adapting it into the same normalized
+contract the generator already consumed, so the generator and its validation are unchanged and no
+second package was needed. Capabilities the document cannot state stay unsupported rather than
+configured: `searchable`/`sortable`/`expandable` are always `false`, nested search and sort are
+always `"unsupported"`, no selection grammar is emitted, and no scope or per-model page cap is
+invented. Routes that are not generated CRUD routes are reported with a reason instead of being
+modelled. The reading of one live snapshot is documented in
+`packages/codegen/test/fixtures/openapi/README.md`.
+
 ## 5. Wire-compatibility matrix and test fakes (prerequisite, not a feature)
 
 Version parity between 1.1.8 and 2.0.6 is asserted nowhere. The specific wire assumptions to compare:

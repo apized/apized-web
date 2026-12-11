@@ -468,10 +468,15 @@ function emitModel(lines: Lines, model: NormalizedModel, contract: NormalizedCon
   lines.push(`// ${model.name} (${commentSafe(model.path)})`, '');
 
   const response = responseProperties(model);
+  const hasVersionToken = model.fields.some(field => field.version);
   lines.push(
     `/**`,
     ` * ${article(model.name, true)} ${model.name} as the server returns it.`,
-    ` * Only the id and the version token are required; everything else is optional because the`,
+    // Only claim a version token when one was actually flagged. A source that cannot express it, such
+    // as an OpenAPI document, leaves every field optional, and the comment must not promise otherwise.
+    hasVersionToken
+      ? ` * Only the id and the version token are required; everything else is optional because the`
+      : ` * Only the id is required; everything else is optional because the`,
     ` * artifact cannot express nullability or guarantee that a property is present.`,
     ` */`,
     `export interface ${model.name}Response {`,

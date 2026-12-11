@@ -4,23 +4,41 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ContractValidationError } from './errors.js';
 import { generateSource } from './index.js';
+import { OpenApiAdapterError, YAML_CONVERSION_HINT, adaptOpenApiDocument, parseOpenApiText, type ContractArtifact } from './openapi.js';
 
 const USAGE = `Usage: apized-codegen --contract <path> [--out <path>] [--stdout]
+       apized-codegen --openapi <path> [--out <path>] [--stdout]
 
-Reads an Apized contract artifact and writes generated TypeScript.
+Reads an Apized contract artifact, or the OpenAPI document a running Apized application serves, and
+writes generated TypeScript.
 
 Options:
-  --contract <path>  Path to the contract JSON file (required).
+  --contract <path>  Path to a contract JSON file.
+  --openapi <path>   Path to an OpenAPI 3.x document. JSON is always read; YAML is read only when the
+                     runtime provides a parser (Bun does, Node does not).
   --out <path>       Path of the generated TypeScript file. Parent directories are created.
   --stdout           Write the generated source to stdout instead of a file.
   -h, --help         Show this message.
 
+Exactly one of --contract and --openapi is required. Both paths go through the same validation and
+the same generator: an OpenAPI document is adapted into a contract artifact and then validated, so
+the adapter cannot weaken a guarantee the generator relies on.
+
+Routes the adapter cannot describe are reported on stderr rather than invented: custom endpoints,
+non-CRUD verbs, and anything the contract vocabulary cannot express.
+
+Converting a YAML spec without adding a dependency:
+
+  ${YAML_CONVERSION_HINT}
+
+The adapter uses \`Bun.YAML\` when it is present and never requires it.
+
 Exit codes:
   0  Generation succeeded.
-  1  The contract could not be read, parsed or validated.
+  1  The input could not be read, parsed, adapted or validated.
   2  The command line is invalid.
 
-The output is deterministic: the same contract always produces identical bytes.`;
+The output is deterministic: the same input always produces identical bytes.`;
 
 export interface RunIo {
   out: (text: string) => void;
@@ -29,6 +47,7 @@ export interface RunIo {
 
 interface CliArguments {
   contract?: string;
+  openapi?: string;
   out?: string;
   stdout: boolean;
   help: boolean;
@@ -50,6 +69,9 @@ function parseArguments(argv: readonly string[]): CliArguments {
     switch (flag) {
       case '--contract':
         parsed.contract = next();
+        break;
+      case '--openapi':
+        parsed.openapi = next();
         break;
       case '--out':
         parsed.out = next();
@@ -87,8 +109,12 @@ export async function run(argv: readonly string[], io: RunIo = { out: text => pr
     io.out(`${USAGE}\n`);
     return 0;
   }
-  if (!args.contract) {
-    io.err(`Missing required option --contract <path>.\n\n${USAGE}\n`);
+  if (args.contract !== undefined && args.openapi !== undefined) {
+    io.err(`Pass either --contract or --openapi, not both.\n\n${USAGE}\n`);
+    return 2;
+  }
+  if (!args.contract && !args.openapi) {
+    io.err(`Missing required option --contract <path> or --openapi <path>.\n\n${USAGE}\n`);
     return 2;
   }
   if (!args.stdout && !args.out) {
@@ -96,44 +122,73 @@ export async function run(argv: readonly string[], io: RunIo = { out: text => pr
     return 2;
   }
 
+  const source = args.contract ?? args.openapi!;
+  const label = args.contract ? 'contract' : 'OpenAPI document';
+
   let text: string;
   try {
-    text = await readFile(args.contract, 'utf8');
+    text = await readFile(source, 'utf8');
   } catch (cause) {
-    io.err(`Cannot read contract file "${args.contract}": ${(cause as Error).message}\n`);
+    io.err(`Cannot read ${label} file "${source}": ${(cause as Error).message}\n`);
     return 1;
   }
 
-  let value: unknown;
-  try {
-    value = JSON.parse(text);
-  } catch (cause) {
-    io.err(`Contract file "${args.contract}" is not valid JSON: ${(cause as Error).message}\n`);
-    return 1;
+  let value: ContractArtifact;
+  if (args.contract) {
+    try {
+      value = JSON.parse(text) as ContractArtifact;
+    } catch (cause) {
+      io.err(`Contract file "${source}" is not valid JSON: ${(cause as Error).message}\n`);
+      return 1;
+    }
+  } else {
+    try {
+      const document = parseOpenApiText(text);
+      const adaptation = adaptOpenApiDocument(document);
+      // Reported rather than dropped: a reviewer has to see that routes exist which the generated
+      // client does not cover, and why each one was left out.
+      for (const skip of adaptation.skipped) io.err(`Skipped ${skip.path}: ${skip.reason}\n`);
+      if (adaptation.skipped.length > 0) {
+        const models = adaptation.contract.models as unknown[];
+        io.err(
+          `Skipped ${adaptation.skipped.length} of ${adaptation.pathCount} paths; `
+          + `the remaining ${adaptation.pathCount - adaptation.skipped.length} generated ${models.length} model(s). `
+          + 'Skipped routes are not covered by the generated client: call them with client.endpoint() and hand-written types.\n',
+        );
+      }
+      for (const note of adaptation.notes) io.err(`Note: ${note}\n`);
+      value = adaptation.contract;
+    } catch (cause) {
+      if (cause instanceof OpenApiAdapterError) {
+        io.err(`Cannot adapt "${source}": ${cause.message}\n`);
+        return 1;
+      }
+      throw cause;
+    }
   }
 
-  let source: string;
+  let generated: string;
   try {
-    source = generateSource(value);
+    generated = generateSource(value);
   } catch (cause) {
     if (cause instanceof ContractValidationError) {
-      io.err(`Cannot generate from "${args.contract}": ${cause.message}\n`);
+      io.err(`Cannot generate from "${source}": ${cause.message}\n`);
       return 1;
     }
     throw cause;
   }
 
-  if (args.stdout) io.out(source);
+  if (args.stdout) io.out(generated);
   if (args.out) {
     const target = resolve(args.out);
     try {
       await mkdir(dirname(target), { recursive: true });
-      await writeFile(target, source, 'utf8');
+      await writeFile(target, generated, 'utf8');
     } catch (cause) {
       io.err(`Cannot write "${args.out}": ${(cause as Error).message}\n`);
       return 1;
     }
-    io.err(`Wrote ${Buffer.byteLength(source, 'utf8')} bytes to ${args.out}\n`);
+    io.err(`Wrote ${Buffer.byteLength(generated, 'utf8')} bytes to ${args.out}\n`);
   }
   return 0;
 }

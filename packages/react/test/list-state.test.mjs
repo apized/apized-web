@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import React from 'react';
 import { create, act } from 'react-test-renderer';
-import { useApizedListState } from '../dist/index.js';
+import { DEFAULT_PAGE_SIZE } from '@apized/client';
+import { DEFAULT_PAGE_SIZE as REACT_DEFAULT_PAGE_SIZE, useApizedListState } from '../dist/index.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -25,5 +26,18 @@ test('headless list controls preserve independent state and reset pagination', a
   assert.equal(state.page, 1);
   assert.equal(state.pageSize, 10);
   assert.equal(state.sort[0].field, 'name');
+  await act(async () => root.unmount());
+});
+
+test('the seeded page size is the generated default the client also assumes', async () => {
+  // Both values mirror the same generated binding: the controller templates bind an omitted
+  // `pageSize` to 50. Asserting the equality keeps the seeded control state and the client's
+  // maxPageSize comparison from drifting apart as separate constants.
+  assert.equal(REACT_DEFAULT_PAGE_SIZE, DEFAULT_PAGE_SIZE);
+  let state;
+  function View() { state = useApizedListState(); return null; }
+  let root;
+  await act(async () => { root = create(React.createElement(View)); });
+  assert.equal(state.pageSize, DEFAULT_PAGE_SIZE);
   await act(async () => root.unmount());
 });

@@ -26,6 +26,21 @@ export {
 } from './contract.js';
 export { SUPPORTED_CONTRACT_MAJOR, validateContract } from './validate.js';
 export { generate } from './generate.js';
+export {
+  OpenApiAdapterError,
+  YAML_CONVERSION_HINT,
+  adaptOpenApi,
+  adaptOpenApiDocument,
+  generateSourceFromOpenApi,
+  openApiToContract,
+  parseOpenApiText,
+  type AdapterNote,
+  type ContractArtifact,
+  type OpenApiAdaptation,
+  type OpenApiParseOptions,
+  type OpenApiYamlParser,
+  type SkippedRoute,
+} from './openapi.js';
 
 /**
  * Validates a contract artifact and generates TypeScript source from it in one step.
