@@ -187,6 +187,20 @@ Two things make this worse rather than better:
 `lass-web` and `tenant-web` share no naming or structure with the vendored family; their list logic
 is hand-rolled inline with different vocabulary (`LoadState`, `StateNotice`).
 
+`vivi-web` is a fourth shape again: eleven resource-specific list components (six settings lists,
+`FavouritesMenu`, `LocationSearch`, `SuggestionPage`, `OrderPage`, `RailCards`), all MUI, all
+first-page only. There is no generic list page, no user-controlled next/previous paging and no
+user-selectable server sorting anywhere in the app — only `LocationSearch` drives a real API text
+search (debounced 300 ms over a hard-coded `name` field, with no stale guard, so an earlier response
+can overwrite a later one). Its lists do not map API errors either; `RailCards` stays stuck on
+loading when the request rejects.
+
+This also settles the paging-numbering conflict. `vivi-web` defaults to `page=0, pageSize=10` but its
+client omits the parameter when the value is falsy, so `page=0` was never transmitted and the server
+default governed. Nothing observed contradicts the 1-based index confirmed by the live 2.0.6 test;
+the client's `page >= 1` validation is correct and `vivi-web`'s numbering is a latent off-by-one that
+never reached the wire because it never paginates.
+
 **Recommendation:** do not extract `ApizedListPage` into a package. The app-side half is a UI shell
 bound to MUI in one app and Radix/shadcn in another, plus router-specific URL handling; packaging it
 would force a UI framework on every consumer.
