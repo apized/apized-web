@@ -2,6 +2,12 @@
 
 CI runs the workspace tests and packed-consumer, React 19, CRA and Vite compatibility checks on pull requests and pushes to `main`. The release workflow runs the same checks against the release tag and only publishes after they pass. Live-server tests are opt-in and are not part of CI.
 
+### Generation and drift
+
+`apized-codegen --url <server> --out <file>` fetches the document a running application serves, following its Swagger UI bootstrap, and `--check` regenerates in memory and exits non-zero when the committed file differs. Put `--check` in CI so drift fails a build instead of surfacing as a mystery.
+
+`--check` is only meaningful against a **stable** document. If a server renames schemas between releases, every bump will fail the check for a reason that is not an API change. A model that resolves to a numerically suffixed schema (`Role_1`) is reported, because that almost always means the document declares duplicate simple names and the paths happen to reference the suffixed one — which silently renames every generated type and descriptor the consumer imports. Pin the document, or stabilise the names, before relying on them.
+
 ## Testing helpers
 
 `@apized/testing` carries the seam three applications each wrote by hand:

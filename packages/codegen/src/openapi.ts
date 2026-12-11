@@ -516,7 +516,16 @@ function entityOf(root: JsonObject, schema: JsonObject, location: string): Entit
  */
 function modelName(name: string, location: string, notes?: AdapterNote[]): string {
   const trimmed = name.endsWith('Response') && name.length > 'Response'.length ? name.slice(0, -'Response'.length) : name;
-  if (IDENTIFIER.test(trimmed)) return trimmed;
+  if (IDENTIFIER.test(trimmed)) {
+    // `Role_1` is what a document produces when it declares two schemas with the same simple name and
+    // the paths happen to reference the suffixed one. It is valid, but it is almost always churn in the
+    // server's schema naming rather than an intended contract name, and it silently renames every type
+    // and descriptor the consumer imports.
+    if (/_[0-9]+$/.test(trimmed)) {
+      notes?.push(`${location}: model resolved to schema "${name}", which carries a numeric suffix. The document probably declares duplicate simple names; the generated types and descriptors will be renamed, so pin the document or stabilise the server's schema names before relying on them.`);
+    }
+    return trimmed;
+  }
   const segments = trimmed.split(/[^A-Za-z0-9_$]+/).filter(Boolean);
   const candidate = segments.length > 0 ? segments[segments.length - 1] : '';
   if (!IDENTIFIER.test(candidate)) {

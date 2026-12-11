@@ -438,6 +438,44 @@ test('an array of another model keeps its target instead of degrading to an obje
   assert.doesNotMatch(generated, /ResponseResponse/);
 });
 
+test('a numeric schema suffix is reported, because it silently renames what consumers import', () => {
+  const ref = name => `#/components/schemas/${name}`;
+  const json = schema => ({ content: { 'application/json': { schema } } });
+  // A real document grew `Role` and `Role_1` and pointed its paths at the suffixed one, which renamed
+  // every generated type and descriptor without any API change.
+  const document = {
+    openapi: '3.0.1',
+    info: { title: 'Duplicates', version: '0.0.1' },
+    paths: {
+      '/roles': {
+        get: {
+          parameters: [
+            { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
+            { name: 'pageSize', in: 'query', schema: { type: 'integer', default: 50 } },
+          ],
+          responses: { 200: json({ $ref: ref('Page_Role_') }) },
+        },
+      },
+      '/roles/{id}': { get: { responses: { 200: json({ $ref: ref('Role_1') }) } } },
+    },
+    components: {
+      schemas: {
+        Role: { type: 'object', properties: { id: { type: 'string', format: 'uuid', readOnly: true } } },
+        Role_1: { type: 'object', properties: { id: { type: 'string', format: 'uuid', readOnly: true }, name: { type: 'string' } } },
+        Page_Role_: { type: 'object', properties: { content: { type: 'array', items: { $ref: ref('Role_1') } }, page: { type: 'integer' }, pageSize: { type: 'integer' }, total: { type: 'integer' }, totalPages: { type: 'integer' } } },
+      },
+    },
+  };
+
+  const adapted = adaptOpenApiDocument(document);
+  assert.ok(
+    adapted.notes.some(note => note.includes('numeric suffix') && note.includes('Role_1')),
+    `expected a numeric-suffix note, got: ${adapted.notes.join(' | ')}`,
+  );
+  // Reported, not silently corrected: the document said Role_1, so Role_1 is what is generated.
+  assert.ok(adapted.contract.models.some(model => model.name === 'Role_1'));
+});
+
 test('capabilities are never claimed and no query helper is generated', () => {
   const adapted = contract();
   for (const candidate of adapted.models) {
